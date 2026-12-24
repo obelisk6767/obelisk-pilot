@@ -51,6 +51,11 @@ jobs:
           tar -xzf luajit.tar.gz
           make -C "LuaJIT-$LUAJIT_REV" -j 3
           echo "$RUNNER_TEMP/LuaJIT-$LUAJIT_REV/src" >> "$GITHUB_PATH"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            lua="$RUNNER_TEMP/LuaJIT-$LUAJIT_REV/src/libluajit.so"
+            test -s "$lua"
+            echo "PILOT_TEST_LUA=$lua" >> "$GITHUB_ENV"
+          fi
       - run: python3 tools/test.py
       - run: python3 tools/build.py ${{ matrix.target }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

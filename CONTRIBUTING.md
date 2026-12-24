@@ -33,8 +33,12 @@ archives build without Git and exclude local files.
   when changing its version.
 - **macOS** bundles the same files under `Resources/Pilot/`. The builder caches
   verified Lovely archives in `.build/cache/` for offline rebuilds. It checks both
-  architectures, the app signature and the disk image. A [stub game](tests/launcher.py)
-  tests the [launcher](packaging/macos/main.m) in a temporary home.
+  architectures, the app signature and the disk image. The [launcher tests](tests/launcher.py)
+  use a [native test host](tests/launcher_stub.c) and an inert library in a temporary
+  app copy to check cleanup and error reporting. CI also launches the signed package
+  with the real Lovely loader and LuaJIT. To run that check locally, set
+  `PILOT_TEST_LUA` to a native LuaJIT 2.1 dynamic library when building the DMG.
+  The test host and LuaJIT stay outside the disk image.
 
 Run `python3 tools/build.py all` on a Mac for a matched pair of packages.
 Verify with `(cd dist && shasum -a 256 -c SHA256SUMS)`. Building one target
