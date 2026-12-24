@@ -206,6 +206,17 @@ do
     end
     local ready = { 1, 1, 1, 1, 0 }
     local before = observe(ready)
+    -- Same silhouette and available moves. Hidden effects cannot identify a Joker.
+    for _, c in ipairs(jokers) do
+        c.facing = 'back'
+    end
+    local hidden = observe({ 0, 0, 0, 0, 0 })
+    jokers[1], jokers[5] = jokers[5], jokers[1]
+    equal(observe({ 0, 0, 0, 0, 0 }), hidden, 'hidden Jokers')
+    jokers[1], jokers[5] = jokers[5], jokers[1]
+    for _, c in ipairs(jokers) do
+        c.facing = 'front'
+    end
     for _, c in ipairs(jokers) do
         c.juice = { scale = 0.1 }
     end
@@ -234,6 +245,17 @@ end
 local function plan(s, index, ...) return exec.validate(s, { index = index, picks = { ... } }) end
 assert(plan(state, 2, 8).action.name == 'discard')
 assert(not plan(state, 1, 1, 1) and not plan(state, 1, 9) and not plan(state, 1) and not plan(state, 3, 4))
+for _, picks in ipairs({
+    { nil, 2, 3 },
+    { 1, nil, 3 },
+    { 1, 2, [5] = 5 },
+    { [0] = 2, 1 },
+    { [1.5] = 2, 1 },
+    { 1, extra = 2 },
+    { 1, [1000] = 2 },
+}) do
+    assert(not exec.validate(state, { index = 1, picks = picks }))
+end
 assert(#G.hand.highlighted == 0)
 G.hand.cards[5].ability.forced_selection = true
 state = A.capture(history)

@@ -160,7 +160,11 @@ return function(bytes, options)
     end
     local function head(name, x, n, width, out)
         local t = linear(name .. '.1', norm(x, n, width), n, width, d)
-        return linear(name .. '.3', gelu(t, n * d), n, d, out)
+        local values = linear(name .. '.3', gelu(t, n * d), n, d, out)
+        for i = 0, n * out - 1 do
+            if not (math.abs(values[i]) < math.huge) then error('Nonfinite output from ' .. name) end
+        end
+        return values
     end
     local function trunk(obs)
         local nt, slot = #obs.tokens, {}
@@ -225,7 +229,6 @@ return function(bytes, options)
         local scores = head('act_score', features, n, d, 1)
         local best = 1
         for i = 1, n do
-            assert(math.abs(scores[i - 1]) < math.huge, 'Nonfinite policy score')
             if logits then logits[i] = scores[i - 1] end
             if scores[i - 1] > scores[best - 1] then best = i end
         end

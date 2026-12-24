@@ -1,3 +1,41 @@
+-- Corrupt one float in memory. Never write to the pinned model on disk.
+local function inject(data, key, value)
+    local count, pos = data:match('^PILOT1 %d+ %d+ %d+ %d+ (%d+)\n()')
+    local offset, size = nil, 0
+    for _ = 1, tonumber(count) do
+        local name, rows, cols, next_pos = data:match('^(%S+) (%d+) ?(%d*)\n()', pos)
+        if name == key then offset = size end
+        size = size + tonumber(rows) * (tonumber(cols) or 1) * 4
+        pos = next_pos
+    end
+    local at = pos + assert(offset)
+    return data:sub(1, at - 1) .. value .. data:sub(at + 4)
+end
+
+local function check_faults(profile, data, obs)
+    local file = assert(io.open('Pilot/' .. profile.engine .. '.lua', 'rb'))
+    local source = file:read('*a')
+    file:close()
+    for name, value in pairs({
+        act_score = '\0\0\192\127', -- NaN
+        s2_card_score = '\0\0\192\127',
+        s2_stop_score = '\0\0\128\127', -- infinity
+    }) do
+        local request = { ticket = 1, observation = obs }
+        local requests, responses = {}, {}
+        function requests:demand()
+            local next_request = request
+            request = false
+            return next_request
+        end
+        function responses:push(reply) self[#self + 1] = reply end
+        local bytes = inject(data, name .. '.3.weight', value)
+        assert(loadfile('Pilot/worker.lua'))(requests, responses, source, bytes, { portable = true })
+        assert(#responses == 1 and not responses[1].result)
+        assert(responses[1].error:find('Nonfinite output from ' .. name, 1, true), responses[1].error)
+    end
+end
+
 local function check(profile)
     local file = assert(io.open('Pilot/' .. profile.weights, 'rb'))
     local data = file:read('*a')
@@ -6,6 +44,7 @@ local function check(profile)
     local cases = dofile('tests/fixtures/' .. fixture .. '.lua')
     local continued = dofile('tests/fixtures/pc5si46r.lua')
     assert(#cases == 64, 'Expected all 64 reference decisions')
+    if fixture == 'obelisk-1.0' then check_faults(profile, data, cases[8].obs) end
     -- The native path also uses portable math on non-Apple hosts.
     local paths = require('ffi').os == 'OSX' and { false, true } or { true }
     for _, portable in ipairs(paths) do

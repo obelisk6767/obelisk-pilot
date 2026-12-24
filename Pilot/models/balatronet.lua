@@ -141,8 +141,9 @@ local function inventory(o, s)
             shape[k],
         }
         local n = token(o, 16 + i, 3, keys, { (i - 1) / 12, flag(hidden) })
-        n[8], n[9], n[10] = flag(c.pinned), flag(s.sellable[c]), flag(joker_ready(c, s.phase))
+        n[8], n[9] = flag(c.pinned), flag(s.sellable[c])
         if not hidden then
+            n[10] = flag(joker_ready(c, s.phase))
             n[3], n[4], n[5] = flag(c.debuff), flag(a.eternal), flag(a.perishable)
             n[6], n[7] = a.perishable and (a.perish_tally or 0) / 5 or 1, flag(a.rental)
             n[11], n[12] = log(c.sell_cost), log(c.cost)

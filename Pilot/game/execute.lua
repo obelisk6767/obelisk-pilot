@@ -22,9 +22,18 @@ E.calls = {
 function E.validate(s, result)
     if type(result) ~= 'table' or type(result.picks) ~= 'table' then return end
     local a = s.actions[result.index]
-    if not a or #result.picks < a.lo or #result.picks > a.hi then return end
+    if not a then return end
+    -- Lua's length operator and ipairs can disagree on sparse tables.
+    -- Require exactly the consecutive keys 1..count, including for zero targets.
+    local count = 0
+    for key in next, result.picks do
+        if type(key) ~= 'number' or key % 1 ~= 0 or key < 1 or key > a.hi then return end
+        count = count + 1
+    end
+    if count < a.lo or count > a.hi then return end
     local picks, selected = {}, {}
-    for _, i in ipairs(result.picks) do
+    for position = 1, count do
+        local i = rawget(result.picks, position)
         if
             type(i) ~= 'number'
             or i % 1 ~= 0
@@ -35,7 +44,7 @@ function E.validate(s, result)
             return
         end
         selected[i] = true
-        picks[#picks + 1] = s.hand[i]
+        picks[position] = s.hand[i]
     end
     if a.hi > 0 and s.forced > 0 and not selected[s.forced] then return end
     if a.fixed then picks[1] = s.hand[a.fixed] end
