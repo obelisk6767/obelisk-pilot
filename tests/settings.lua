@@ -52,7 +52,7 @@ saved = 'b\r\nretired\r\non\r\n'
 check('b', true, false)
 saved = 'b\r\nretired\r\noff\r\non'
 check('b', false, true)
-saved = 'space\nu320k\non\non\nu320k\n'
+saved = 'space\nretired\non\non\nretired\n'
 check('space', true, true)
 
 tap('f8')
@@ -73,4 +73,4 @@ local extra = { profiles[1], { name = 'Extra' } }
 saved = 'g\r\nExtra\r\non\r\noff\r\nObelisk 1.0\r\n'
 assert(settings.load(extra).model == 2)
 check('g', true, false)
-print('Model migration, single-profile behavior, hotkeys, switches and Hint startup passed.')
+print('Model selection, single-profile behavior, hotkeys, switches and Hint startup passed.')

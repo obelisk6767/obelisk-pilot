@@ -113,7 +113,6 @@ local function start(continued, verified)
         then
             return
         end
-        saved.model = records.model_name(saved.model)
         saved.checkpoint = nil
         local job = pending[profile] and pending[profile][saved.id]
         saved.state = records.get(profile).done[saved.id] or saved.state

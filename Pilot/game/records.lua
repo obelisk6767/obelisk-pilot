@@ -1,20 +1,10 @@
 -- One small, append-only ledger per game profile. A run ID may settle only once.
-local profiles = ... or {}
 local records = {}
-local aliases = {}
-for _, profile in ipairs(profiles) do
-    if profile.legacy_name then aliases[profile.legacy_name] = profile.name end
-end
-
--- Preserve the append-only TSV. Normalize equivalent names only when reading.
-function records.model_name(name) return aliases[name] or name end
-
 local cache = {}
 local function ingest(book, id, model, deck, stake, outcome)
     if book.done[id] then return end
     book.done[id] = outcome
     if outcome ~= 'win' and outcome ~= 'loss' then return end
-    model = records.model_name(model)
     local key = model .. '\t' .. deck .. '\t' .. stake
     local row = book.groups[key]
     if not row then

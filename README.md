@@ -101,7 +101,7 @@ including hands larger than 16 cards.
 
 Pilot saves the last scored hand with the run. A result counts when one model
 makes every move through **G** or **Auto**. A manual move, a manual sort or a
-second model's move excludes the run. Results under `u320k` appear as Obelisk 1.0.
+second model's move excludes the run.
 
 Find `pilot-settings.txt` and `<profile>/pilot-results.tsv` in the Balatro save folder.
 

@@ -62,8 +62,7 @@ local function boot(profile)
         G.culled_table =
             { GAME = copy(G.GAME), STATE = G.STATE, cardAreas = { hand = { cards = { { sort_id = 5 } } } } }
     end
-    local profiles = dofile('Pilot/models/profiles.lua')
-    local records = assert(loadfile('Pilot/game/records.lua'))(profiles)
+    local records = dofile('Pilot/game/records.lua')
     S = assert(loadfile('Pilot/game/stats.lua'))(records, calls, actions.use_blocked)
     S.install()
 end
@@ -194,24 +193,37 @@ finish(true)
 counts(1, 0, 1)
 boot()
 counts(3, 2, 4)
--- A rename of the same weight must not split results or disqualify a resumed run.
-files['3/pilot-results.tsv'] = 'old-run\tu320k\tb_red\t4\twin\t5\tSEED\t1\n'
+
+-- The saved model name is the identity, even for identical inference weights.
+local ledger = '3/pilot-results.tsv'
+local original = 'old-run\tu320k\tb_red\t4\twin\t5\tSEED\t1\n'
+files[ledger] = original
 boot(3)
+assert(S.view().rows[1].model == 'u320k' and files[ledger] == original)
 G:start_run({})
 move('u320k')
 save_run()
 local previous = copy(G.culled_table)
 boot(3)
+G:start_run({ savetext = copy(previous) })
+assert(G.GAME.pilot_run.model == 'u320k')
+move('Obelisk 1.0')
+assert(G.GAME.pilot_run.state == 'mixed')
+finish(false)
+counts(1, 0, 1)
+boot(3)
 G:start_run({ savetext = previous })
-assert(G.GAME.pilot_run.model == 'Obelisk 1.0')
+assert(G.GAME.pilot_run.state == 'mixed')
+G:start_run({})
 move('Obelisk 1.0')
 finish(false)
-counts(1, 1, 1)
-assert(S.view().rows[1].model == 'Obelisk 1.0')
-assert(files['3/pilot-results.tsv']:find('old-run\tu320k\t', 1, true) == 1)
-assert(files['3/pilot-results.tsv']:find('\tObelisk 1.0\t', 1, true))
+counts(1, 1, 2)
 boot(3)
-counts(1, 1, 1)
+counts(1, 1, 2)
+local groups = S.view().groups
+local first, second = groups['u320k\tb_red\t4'], groups['Obelisk 1.0\tb_red\t4']
+assert(first.win == 1 and first.loss == 0 and second.win == 0 and second.loss == 1)
+assert(files[ledger]:sub(1, #original) == original)
 
 -- The filesystem can report an error after the row was actually written.
 local append, read = love.filesystem.append, love.filesystem.read

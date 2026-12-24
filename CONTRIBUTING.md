@@ -111,8 +111,8 @@ python3 tools/export.py checkpoint.pt --vectors 64 > tests/fixtures/example.lua
 Register the profile, allow the file in [the ignore list](.gitignore), pin its
 SHA-256 in [the builder](tools/build.py), and update
 the fixed-position expectations in [the replay fixture](tests/fixtures/pc5si46r.lua).
-Use a new model name to keep historical results separate. Reserve `legacy_name`
-for a rename of identical weights. Keep training checkpoints,
+Results are grouped by the exact model name, deck and stake. A new name starts
+a separate record, even if the weights are identical. Keep training checkpoints,
 personal saves and logs out of commits.
 
 ## Submitting changes
