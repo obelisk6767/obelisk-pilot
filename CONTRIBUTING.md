@@ -15,7 +15,8 @@ The suite runs without a game window. It checks the action encoder, invalid and
 stale replies, settings migration, score recovery, restarts, stats and HUD geometry.
 Fault tests deliberately reject sparse target lists and non-finite model scores.
 For Obelisk 1.0, 64 decisions and target masks must agree with PyTorch. Three fixed positions
-also check 17 action probabilities. macOS runs both Accelerate and portable math.
+also check 17 action probabilities. On macOS the tests require both Accelerate
+and portable math. The game can still fall back to portable math if Accelerate fails to load.
 
 ## Packaging
 
@@ -46,12 +47,26 @@ save. The launcher writes the latest failure report to
 
 ## Releases
 
-[GitHub Actions](.github/workflows/build.yml) tests and builds both packages on
-pull requests, pushes to `main`, version tags and manual runs. Pushes and manual
-runs also upload the packages as workflow artifacts.
+[Build](.github/workflows/build.yml) tests and builds both packages on pull
+requests, pushes to `main`, version tags and manual runs. On pushes and
+manual runs, **Verify** downloads the original files, checks both formats
+and the packaged versions, and uploads `SHA256SUMS`. Use **Actions → Build
+→ Run workflow** to rehearse these steps without publishing.
+
+### Before the first release
+
+In **Settings → Rules → Rulesets**, [import](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)
+[release-tags.json](.github/release-tags.json) and activate the ruleset.
+It permits creating `v*` tags and restricts updates and deletions. Committing the
+file alone does not enable protection. GitHub checks the tag and publishes the
+release in separate requests, so the ruleset protects the interval between them.
+
+### Publish a version
 
 **Pushing a new version tag publishes a public GitHub Release.** Set
 `[manifest].version` in [lovely.toml](Pilot/lovely.toml) to `MAJOR.MINOR.PATCH`.
+Use decimal components without leading zeros. Keep `[manifest]` first for
+Python 3.9 and 3.10 builds. Python 3.11+ uses the standard TOML parser.
 Push the tested commit to `main`, then tag that commit with the matching version.
 For example, with version `1.0.0` at `HEAD`, run
 
@@ -60,10 +75,12 @@ git tag -a v1.0.0 -m "Obelisk Pilot 1.0.0"
 git push origin refs/tags/v1.0.0
 ```
 
-Both builds must pass and the tag must still point to the tested commit.
-The release job publishes `Obelisk-Pilot-r2modman.zip`, `Obelisk-Pilot-macOS.dmg`
-and a combined `SHA256SUMS`. Only this job has write access through the built-in
-`GITHUB_TOKEN`. No separate publishing token is needed.
+Only **Release** has `contents: write` through the built-in `GITHUB_TOKEN`.
+It compares both packages with `SHA256SUMS`, checks the tag, uploads all three
+assets to a new draft, verifies the uploaded digests and checks the tag again
+just before publishing. A failed upload or tag check can leave a draft for inspection.
+
+### Project images
 
 Both READMEs use the captures in [docs](docs). GitHub resolves relative paths.
 The [Thunderstore listing](packaging/r2modman/README.md) uses [public HTTPS links](https://wiki.thunderstore.io/mods/markdown-guide#images)

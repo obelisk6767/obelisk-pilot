@@ -46,14 +46,12 @@ jobs:
           archive: false
           if-no-files-found: error
 
-  release:
-    name: Publish GitHub Release
+  verify:
+    name: Verify both packages
     needs: package
-    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
+    timeout-minutes: 5
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -65,20 +63,82 @@ jobs:
       - name: Check packages and generate SHA256SUMS
         working-directory: dist
         run: |
-          test -s Obelisk-Pilot-macOS.dmg
           unzip -tq Obelisk-Pilot-r2modman.zip
+          python3 - <<'PY'
+          import json, os, tomllib, zipfile
+
+          # The macOS builder ran hdiutil verify. Check the UDIF trailer after transfer.
+          with open("Obelisk-Pilot-macOS.dmg", "rb") as image:
+              image.seek(-512, os.SEEK_END)
+              if image.read(4) != b"koly":
+                  raise SystemExit("Invalid macOS disk image")
+          with zipfile.ZipFile("Obelisk-Pilot-r2modman.zip") as package:
+              version = tomllib.loads(package.read("lovely.toml").decode())["manifest"]["version"]
+              if json.loads(package.read("manifest.json"))["version_number"] != version:
+                  raise SystemExit("Thunderstore and Lovely versions differ")
+              if os.environ["GITHUB_REF_TYPE"] == "tag" and os.environ["GITHUB_REF_NAME"] != f"v{version}":
+                  raise SystemExit("The uploaded ZIP does not match the release tag")
+          PY
           sha256sum Obelisk-Pilot-macOS.dmg Obelisk-Pilot-r2modman.zip > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/SHA256SUMS
+          archive: false
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: verify
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+          skip-decompress: true
       - name: Publish both packages and checksums
         working-directory: dist
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$GITHUB_REF_NAME" --jq .sha)
-          if [[ "$commit" != "$GITHUB_SHA" ]]; then
-            echo "::error::The tag no longer points to the tested commit."
+          sha256sum Obelisk-Pilot-macOS.dmg Obelisk-Pilot-r2modman.zip | cmp - SHA256SUMS
+          repo="repos/$GITHUB_REPOSITORY"
+          tag="$GITHUB_REF_NAME"
+          check_tag() {
+            local commit
+            commit=$(gh api "$repo/commits/tags/$tag" --jq .sha)
+            if [[ "$commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::The tag no longer points to the tested commit."
+              exit 1
+            fi
+          }
+          if [[ "$GITHUB_REF_PROTECTED" != true ]]; then
+            echo "::warning::Protect release tags against updates and deletions. See CONTRIBUTING.md."
+          fi
+          check_tag
+          # Only modify the draft created by this run. Leave failed uploads unpublished.
+          draft=$(gh api "$repo/releases" --method POST \
+            -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="Obelisk Pilot $tag" \
+            -f body="[Installation instructions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#install)" \
+            -F generate_release_notes=true -F draft=true)
+          id=$(jq -er 'select(.draft) | .id' <<< "$draft")
+          upload=$(jq -er '.upload_url | split("{")[0]' <<< "$draft")
+          if [[ "$upload" != "https://uploads.github.com/$repo/releases/$id/assets" ]]; then
+            echo "::error::Unexpected release upload URL."
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Obelisk Pilot $GITHUB_REF_NAME" --generate-notes \
-            --notes "[Installation instructions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#install)" \
-            Obelisk-Pilot-r2modman.zip Obelisk-Pilot-macOS.dmg SHA256SUMS
+          for file in Obelisk-Pilot-r2modman.zip Obelisk-Pilot-macOS.dmg SHA256SUMS; do
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            curl --fail-with-body --silent --show-error -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Content-Type: application/octet-stream' --data-binary "@$file" \
+              "$upload?name=$file" |
+              jq -e --arg name "$file" --arg digest "sha256:$digest" \
+                '.name == $name and .state == "uploaded" and .digest == $digest'
+          done
+          check_tag
+          gh api "$repo/releases/$id" --method PATCH -F draft=false --jq .html_url
