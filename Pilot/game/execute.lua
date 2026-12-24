@@ -111,7 +111,7 @@ function E.execute(s, plan)
     elseif a.name == 'cash' then
         e = a.button
     end
-    callback(e)
+    if callback(e) == false then return reject() end
     return true
 end
 return E

@@ -138,6 +138,13 @@ local function check(i)
     return state
 end
 check(1)
+-- Global feature 5 is interest potential in the training encoder, independent of payouts.
+game.selected_back.effect.center.key = 'b_green'
+game.modifiers.no_interest, game.dollars = true, 25
+local green = adapter.encode(assert(A.capture(history)))
+assert(math.abs(green.tokens[1][4][5] - math.log(6)) < 1e-6)
+game.selected_back.effect.center.key = 'b_red'
+game.modifiers.no_interest, game.dollars = nil, 4
 game.blind = { config = { blind = { key = 'bl_small' } }, chips = 300, mult = 1 }
 game.round_resets.blind_states.Small = 'Current'
 game.round = 1

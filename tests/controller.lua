@@ -9,6 +9,7 @@ local fake = {
     ['game/records'] = source('game/records'),
     ['game/stats'] = source('game/stats', source('game/records'), source('game/execute').calls),
     ['game/actions'] = {
+        watch_purchases = source('game/actions').watch_purchases,
         ready = function() return active end,
         capture = function()
             if not active then return end
@@ -225,20 +226,21 @@ for _, fault in ipairs({
     assert(c.error and c.mode == 'Hint' and not c.plan and exec_count == 4)
 end
 c.stop()
--- The game advances its run-wide hand counter after evaluate_play returns.
+-- Gold Seal payouts are queued. The balance and hand count change after scoring.
 G.GAME = { hands_played = 1, hands = { Pair = {} }, pseudorandom = { seed = 'TEST' }, dollars = 3 }
 G.FUNCS = {
-    evaluate_play = function(extra)
+    evaluate_play = function(payout)
         G.GAME.last_hand_played = 'Pair'
-        G.GAME.dollars = G.GAME.dollars + extra
+        G.GAME.dollar_buffer = payout
         hand_chips, mult = 30, 22
         return 'done'
     end,
 }
 advance(1)
-c.observe_scoring()
-assert(G.FUNCS.evaluate_play(2) == 'done')
-assert(c.history.last.total == 660 and c.history.last.dollars == 2 and G.GAME.dollars == 5)
+c.install()
+assert(G.FUNCS.evaluate_play(3) == 'done')
+assert(c.history.last.total == 660 and c.history.last.dollars == 3 and G.GAME.dollars == 3)
+G.GAME.dollars, G.GAME.dollar_buffer = 6, 0
 c.history.free = 3
 G.GAME = {
     hands_played = 2,
@@ -248,7 +250,9 @@ G.GAME = {
     pilot_last_score = G.GAME.pilot_last_score,
 }
 advance(1)
-assert(c.history.free == 0 and c.history.last.total == 660)
+assert(c.history.free == 0 and c.history.last.total == 660 and c.history.last.dollars == 3)
+G.FUNCS.evaluate_play(nil)
+assert(c.history.last.dollars == 0)
 G.GAME = { hands_played = 0, pseudorandom = { seed = 'NEW' } }
 advance(1)
 assert(not c.history.last)

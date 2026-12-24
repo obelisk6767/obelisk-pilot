@@ -257,6 +257,30 @@ boot(4)
 G:start_run({ savetext = before_manual })
 assert(G.GAME.pilot_run.state == 'manual')
 counts(1, 1, 1)
+
+-- Tag rewards run after the model's skip returns, outside S.execute.
+boot(5)
+for _, kind in ipairs({ 'pack', 'boss' }) do
+    G:start_run({})
+    assert(S.execute('Alpha', G.FUNCS.skip_blind))
+    if kind == 'pack' then
+        G.FUNCS.use_card({ config = { ref_table = { from_tag = true } } })
+    else
+        G.from_boss_tag = true
+        G.FUNCS.reroll_boss()
+        G.from_boss_tag = nil
+    end
+    assert(G.GAME.pilot_run.state == 'active' and G.GAME.pilot_run.moves == 1)
+    move()
+    finish(true)
+end
+counts(2, 0, 1)
+G:start_run({})
+move()
+G.FUNCS.use_card({ config = { ref_table = {} } })
+finish(true)
+assert(G.GAME.pilot_run.state == 'manual')
+counts(2, 0, 1)
 print(
     'Stats passed for wins, final boss losses, endless, resumes, duplicate saves, manual and mixed play, profiles and groups.'
 )

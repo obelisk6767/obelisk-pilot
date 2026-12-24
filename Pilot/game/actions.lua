@@ -18,6 +18,25 @@ local positions = {
     j_baron = true,
 }
 local function cards(area) return area and area.cards or {} end
+-- The buy button and the step key can both submit the same card before the
+-- game removes it. Track card identity without writing anything to the save.
+local buying = setmetatable({}, { __mode = 'k' })
+function A.watch_purchases(invalidate)
+    local buy = G.FUNCS.buy_from_shop
+    if not buy then return end
+    G.FUNCS.buy_from_shop = function(e, ...)
+        local card = e.config.ref_table
+        if not card or not card.area or card.area ~= G.shop_jokers or buying[card] then return false end
+        local result = buy(e, ...)
+        -- A rejected purchase returns false. Accepted purchases return nil.
+        if result ~= false then
+            buying[card] = true
+            invalidate()
+        end
+        return result
+    end
+end
+
 local function ui(box, id) return box and box:get_UIE_by_ID(id) end
 local function find(node, button)
     if not node then return end
@@ -62,6 +81,9 @@ function A.ready()
     if not ctl or ctl.locked or (ctl.dragging and ctl.dragging.target) or ctl.is_cursor_down then return false end
     for _, v in pairs(ctl.locks or {}) do
         if v then return false end
+    end
+    for _, card in ipairs(cards(G.shop_jokers)) do
+        if buying[card] then return false end
     end
     return true
 end

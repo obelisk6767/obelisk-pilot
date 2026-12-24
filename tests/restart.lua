@@ -27,7 +27,7 @@ G = {
 local expected, calls = 'loss', 0
 local config = { key = 'g', model = 1 }
 local c = load('controller', load, function() end, config, load('models/profiles'))
-c.stats.install(c.sync_run)
+c.install()
 local saves = 0
 local settings = load('settings')
 function settings.save() saves = saves + 1 end
@@ -53,8 +53,9 @@ local function newgame(seed)
     G.STATE = 1
     frames(1)
 end
-local function popup(id)
-    return { get_UIE_by_ID = function(_, key) return key == id end }
+local function popup(id, action)
+    local button = { config = { id = id, button = action or 'notify_then_setup_run' } }
+    return { get_UIE_by_ID = function(_, key) return key == id and button end }
 end
 G.FUNCS.exit_overlay_menu = function()
     assert(c.stats.view().done[G.GAME.pilot_run.id] == expected)
@@ -97,6 +98,10 @@ assert(c.mode == 'Hint' and not c.countdown and calls == 0)
 c.set_mode('Auto')
 frames(20)
 G.OVERLAY_MENU = popup('unrelated')
+frames(100)
+assert(not c.countdown and calls == 0)
+-- An unlocked Challenges tab reuses the loss dialog's ID on a different button.
+G.OVERLAY_MENU = popup('from_game_over', 'challenge_list')
 frames(100)
 assert(not c.countdown and calls == 0)
 G.OVERLAY_MENU = popup('from_game_over')

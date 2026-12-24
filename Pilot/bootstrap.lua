@@ -27,8 +27,7 @@ do
         local config = settings.load(profiles)
         local c = load_module('controller', load_module, read, config, profiles)
         local ui = load_module('hud', c, profiles, settings, load_module)
-        c.observe_scoring()
-        c.stats.install(c.sync_run)
+        c.install()
         local update, draw, down, up, press, release, quit =
             love.update,
             love.draw,

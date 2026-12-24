@@ -235,13 +235,16 @@ function C.update(dt)
     end
 end
 
--- Record only the last public scoring result. Never alter Balatro's score.
-function C.observe_scoring()
+function C.install()
+    C.stats.install(C.sync_run)
+    -- Reject duplicate shop input before the ledger sees it as a manual action.
+    actions.watch_purchases(C.invalidate)
     local evaluate = G.FUNCS.evaluate_play
     G.FUNCS.evaluate_play = function(...)
-        local dollars = G.GAME.dollars
         local result = evaluate(...)
-        C.history.last = scores.record(G.GAME, hand_chips, mult, G.GAME.dollars - dollars)
+        -- Scoring fills this buffer before queued payments reach the balance.
+        -- Jackdaw snapshots it here, excluding unrelated debits such as The Ox.
+        C.history.last = scores.record(G.GAME, hand_chips, mult, G.GAME.dollar_buffer or 0)
         return result
     end
 end

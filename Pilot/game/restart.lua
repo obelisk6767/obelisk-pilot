@@ -13,7 +13,9 @@ local function result_screen()
         return
     end
     local id = G.STATE == G.STATES.GAME_OVER and 'from_game_over' or game.win_notified and 'from_game_won'
-    if id and box:get_UIE_by_ID(id) then return box end
+    -- The Challenges tab also has a from_game_over button, bound to challenge_list.
+    local button = id and box:get_UIE_by_ID(id)
+    if button and button.config and button.config.button == 'notify_then_setup_run' then return box end
 end
 
 return function(c, dt, window_ready)

@@ -205,10 +205,18 @@ local function observe(name)
     local fn = G.FUNCS[name]
     if not fn then return end
     G.FUNCS[name] = function(...)
-        local _, second, third = ...
-        -- The Hook forces discards. Shop replay and buy-and-use call use_card internally.
+        -- Shop purchases are deferred and may be rejected for lack of space.
+        if name == 'buy_from_shop' then
+            local result = fn(...)
+            if result ~= false then S.manual() end
+            return result
+        end
+        local event, second, third = ...
+        -- Pack and boss tags trigger after the skip callback has returned.
+        local card = name == 'use_card' and event and event.config and event.config.ref_table
         local automatic = (name == 'discard_cards_from_highlighted' and second)
-            or (name == 'use_card' and (second or third))
+            or (name == 'use_card' and (second or third or (card and card.from_tag)))
+            or (name == 'reroll_boss' and G.from_boss_tag)
         if not automatic then S.manual() end
         return fn(...)
     end

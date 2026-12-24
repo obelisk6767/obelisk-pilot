@@ -434,14 +434,15 @@ function B.encode(s)
     local deficit = math.max(0, target - chips)
     local scale = g.starting_params.ante_scaling or 1
     local money, cap = g.dollars, g.interest_cap or 25
-    local interest = math.min(math.floor(math.max(0, money) / 5), cap / 5) * (g.interest_amount or 1)
+    -- BalatroNet encodes potential interest even on Green Deck. Only the payout is disabled.
+    local interest_potential = math.min(math.floor(math.max(0, money) / 5), cap / 5) * (g.interest_amount or 1)
     local js, cs = G.jokers.config.card_limit, G.consumeables.config.card_limit
     token(o, 0, 1, { phase[s.phase], ids[active], packs[s.kind] or 402, back, slots[s.slot] }, {
         rr.ante / 8,
         g.round / 24,
         log(money),
         cap / 50,
-        log(interest),
+        log(interest_potential),
         r.hands_left / 6,
         r.hands_played / 6,
         r.discards_left / 6,
