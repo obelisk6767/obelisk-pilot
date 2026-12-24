@@ -18,12 +18,23 @@ local positions = {
     j_baron = true,
 }
 local function cards(area) return area and area.cards or {} end
--- Until the queued purchase moves its card, every offer sees the old balance
--- and free slots. Release the guard on removal or a change of shop.
+local function cost(c) return c.cost or 0 end
+local function affordable(c) return cost(c) <= 0 or cost(c) <= G.GAME.dollars - (G.GAME.bankrupt_at or 0) end
+
 local purchase
-local function buying()
-    if purchase and (not G.shop_jokers or purchase.area ~= G.shop_jokers) then purchase = nil end
-    return purchase ~= nil
+local function pending_purchase()
+    if purchase and purchase.shop ~= G.shop_jokers then purchase = nil end
+    return purchase
+end
+
+local function after_queue(callback)
+    G.E_MANAGER:add_event(Event({
+        blocking = false,
+        func = function()
+            callback()
+            return true
+        end,
+    }))
 end
 
 function A.watch_purchases(invalidate)
@@ -35,22 +46,41 @@ function A.watch_purchases(invalidate)
     end
     G.FUNCS.buy_from_shop = function(e, ...)
         local card = e.config.ref_table
-        if buying() or not card or not card.area or card.area ~= G.shop_jokers then return retry(e) end
+        if
+            pending_purchase()
+            or not card
+            or not card.area
+            or card.area ~= G.shop_jokers
+            or not affordable(card)
+        then
+            return retry(e)
+        end
         local result = buy(e, ...)
         -- A rejected purchase returns false. Accepted purchases return nil.
         if result ~= false then
-            purchase = card
+            local order = { shop = G.shop_jokers, button = e }
+            purchase = order
             invalidate()
+            -- The removal event queues the debit. Enqueue release from behind
+            -- removal so it also runs after payment, without a wall-clock delay.
+            after_queue(function()
+                after_queue(function()
+                    if purchase == order then purchase = nil end
+                end)
+            end)
         end
         return result
     end
     -- Rerolls, vouchers and packs can spend the same balance through other buttons.
-    -- Buy & Use calls use_card after the purchased card has already left the shop.
     for _, name in ipairs({ 'reroll_shop', 'use_card', 'toggle_shop' }) do
         local callback = G.FUNCS[name]
         if callback then
             G.FUNCS[name] = function(e, ...)
-                if G.STATE == G.STATES.SHOP and buying() then return retry(e) end
+                local order = pending_purchase()
+                if order and G.STATE == G.STATES.SHOP then
+                    -- Buy & Use calls use_card with the original button and mute flag.
+                    if not (name == 'use_card' and e == order.button and select(1, ...)) then return retry(e) end
+                end
                 return callback(e, ...)
             end
         end
@@ -68,7 +98,6 @@ local function find(node, button)
     end
 end
 local function key(c) return c.config.center.key end
-local function cost(c) return c.cost or 0 end
 local function order(list, swap)
     local ids = {}
     for i, c in ipairs(list) do
@@ -102,7 +131,7 @@ function A.ready()
     for _, v in pairs(ctl.locks or {}) do
         if v then return false end
     end
-    return not buying()
+    return not pending_purchase()
 end
 
 -- Probe the game's own predicate without selecting, animating or moving any card.
@@ -273,7 +302,6 @@ function A.capture(history)
         return a
     end
     local money = (g.dollars or 0) - (g.bankrupt_at or 0)
-    local function affordable(c) return cost(c) <= 0 or cost(c) <= money end
     if s.phase == 'blind' then
         local button = ui(s.box, 'select_blind_button')
         if not button or button.disable_button or button.config.button ~= 'select_blind' then return end

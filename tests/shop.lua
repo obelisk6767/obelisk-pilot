@@ -5,7 +5,9 @@ local item = { ability = { set = 'Joker' }, cost = 4 }
 local next_item = { ability = { set = 'Joker' }, cost = 4 }
 local shop = { cards = { item, next_item } }
 item.area, next_item.area = shop, shop
-local queue, rejected = {}, false
+local queue, events, rejected = {}, {}, false
+function Event(event) return event end
+local function tick() assert(table.remove(events, 1).func()) end
 local button = { config = { ref_table = item } }
 love = {
     timer = { getTime = function() return 1 end },
@@ -19,6 +21,7 @@ G = {
     STATE_COMPLETE = true,
     SETTINGS = { profile = 1 },
     CONTROLLER = {},
+    E_MANAGER = { add_event = function(_, event) events[#events + 1] = event end },
     hand = { cards = {}, highlighted = {} },
     jokers = { cards = {}, config = { card_limit = 1 } },
     shop = { alignment = { offset = { y = 0 } }, get_UIE_by_ID = function() return {} end },
@@ -35,12 +38,30 @@ G = {
         }
     end,
     FUNCS = {
-        use_card = function() return true end,
+        use_card = function(e)
+            e.used = true
+            return true
+        end,
         reroll_shop = function() return true end,
         toggle_shop = function() return true end,
         buy_from_shop = function(e)
             if rejected then return false end
-            queue[#queue + 1] = e.config.ref_table
+            local card = e.config.ref_table
+            queue[#queue + 1] = card
+            G.E_MANAGER:add_event(Event({
+                func = function()
+                    assert(table.remove(shop.cards, 1) == card)
+                    card.area = nil
+                    G.E_MANAGER:add_event(Event({
+                        func = function()
+                            G.GAME.dollars = G.GAME.dollars - card.cost
+                            return true
+                        end,
+                    }))
+                    if e.config.id == 'buy_and_use' then G.FUNCS.use_card(e, true) end
+                    return true
+                end,
+            }))
         end,
     },
 }
@@ -80,16 +101,27 @@ for _ = 1, 20 do
 end
 assert(not c.pending and not c.plan)
 
--- The original card has left the shop. The player has room to buy again.
-item.area = G.jokers
-table.remove(shop.cards, 1)
+tick() -- The native purchase removes the card and schedules its debit.
+assert(not item.area and G.GAME.dollars == 4)
+assert(G.FUNCS.buy_from_shop(other) == false)
+tick() -- Pilot can now queue a release behind the debit.
+assert(G.FUNCS.buy_from_shop(other) == false and G.GAME.pilot_run.state == 'active')
+tick()
+tick()
+assert(G.GAME.dollars == 0 and #events == 0)
+assert(G.FUNCS.buy_from_shop(other) == false) -- A stale button cannot spend the old balance.
 G.GAME.dollars = 8
 preview()
 assert(G.FUNCS.buy_from_shop(button) == false)
+other.config.id = 'buy_and_use'
 assert(G.FUNCS.buy_from_shop(other) == nil)
 assert(not c.plan and not c.step() and #queue == 2 and queue[2] == next_item)
 assert(G.GAME.pilot_run.state == 'manual')
-next_item.area = nil
-assert(G.FUNCS.use_card(other, true))
+tick()
+assert(other.used and not next_item.area and not G.FUNCS.reroll_shop({}))
+while #events > 0 do
+    tick()
+end
+assert(G.GAME.dollars == 4)
 assert(G.FUNCS.reroll_shop({}))
 print('Shop purchases, duplicate clicks, rejection, stale input and model attribution passed.')
