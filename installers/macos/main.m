@@ -11,19 +11,57 @@ static BOOL isGame(NSString *path) {
                [path stringByAppendingPathComponent:gameBinary]];
 }
 
-static int fail(NSString *message, BOOL check) {
+static int fail(NSString *message, BOOL silent) {
     fprintf(stderr, "%s\n", message.UTF8String);
-    if (!check) {
+    if (!silent) {
         [NSApplication sharedApplication];
         NSAlert *alert = [NSAlert new];
-        alert.messageText = @"Obelisk Pilot could not start";
+        alert.messageText = @"Obelisk Pilot";
+        alert.alertStyle = NSAlertStyleWarning;
         alert.informativeText = message;
         [alert runModal];
     }
     return 1;
 }
 
-static NSString *findGame(BOOL check) {
+// Keep one private report, including at most the last 64 KiB of the newest log.
+static NSString *saveDiagnostic(NSString *mods, NSString *reason) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSString *logs = [mods stringByAppendingPathComponent:@"lovely/log"];
+    NSString *latest = nil;
+    NSDate *modified = nil;
+    for (NSString *name in [files contentsOfDirectoryAtPath:logs error:nil]) {
+        NSString *path = [logs stringByAppendingPathComponent:name];
+        NSDictionary *info = [files attributesOfItemAtPath:path error:nil];
+        if (![info.fileType isEqualToString:NSFileTypeRegular]) continue;
+        if (!latest || [info.fileModificationDate compare:modified] == NSOrderedDescending) {
+            latest = path;
+            modified = info.fileModificationDate;
+        }
+    }
+
+    NSString *header = [NSString stringWithFormat:@"%@\n%@\n\n", NSDate.date, reason];
+    NSMutableData *report = [[header dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
+    if (latest) {
+        NSFileHandle *log = [NSFileHandle fileHandleForReadingAtPath:latest];
+        unsigned long long length = 0;
+        NSUInteger limit = 64 * 1024 - report.length;
+        if ([log seekToEndReturningOffset:&length error:nil] &&
+            [log seekToOffset:(length > limit ? length - limit : 0) error:nil]) {
+            NSData *tail = [log readDataUpToLength:limit error:nil];
+            if (tail) [report appendData:tail];
+        }
+        [log closeAndReturnError:nil];
+    }
+
+    NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Logs/Obelisk Pilot"];
+    if (![files createDirectoryAtPath:dir withIntermediateDirectories:YES
+                            attributes:@{NSFilePosixPermissions: @0700} error:nil]) return nil;
+    NSString *path = [dir stringByAppendingPathComponent:@"last-failure.log"];
+    return [report writeToFile:path options:NSDataWritingAtomic error:nil] ? path : nil;
+}
+
+static NSString *findGame(BOOL silent) {
     NSString *override = NSProcessInfo.processInfo.environment[@"BALATRO_APP"];
     if (override.length) return override.stringByStandardizingPath;
 
@@ -32,7 +70,7 @@ static NSString *findGame(BOOL check) {
     if (isGame(path)) return path;
     path = [NSHomeDirectory() stringByAppendingPathComponent:
         @"Library/Application Support/Steam/steamapps/common/Balatro/Balatro.app"];
-    if (isGame(path) || check) return path;
+    if (isGame(path) || silent) return path;
 
     [NSApplication sharedApplication];
     NSOpenPanel *panel = NSOpenPanel.openPanel;
@@ -48,9 +86,10 @@ static NSString *findGame(BOOL check) {
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         BOOL check = argc == 2 && strcmp(argv[1], "--check") == 0;
-        NSString *game = findGame(check);
+        BOOL silent = check || (argc == 2 && strcmp(argv[1], "--no-dialog") == 0);
+        NSString *game = findGame(silent);
         if (!game) return 0;
-        if (!isGame(game)) return fail(@"Select the Steam copy of Balatro.app.", check);
+        if (!isGame(game)) return fail(@"Select the Steam copy of Balatro.app.", silent);
 
         NSBundle *bundle = NSBundle.mainBundle;
         NSString *loader = [bundle.privateFrameworksPath stringByAppendingPathComponent:@"liblovely.dylib"];
@@ -58,23 +97,25 @@ int main(int argc, const char *argv[]) {
         NSFileManager *files = NSFileManager.defaultManager;
         if (![files isReadableFileAtPath:loader] ||
             ![files isReadableFileAtPath:[pilot stringByAppendingPathComponent:@"lovely.toml"]]) {
-            return fail(@"The launcher is incomplete. Copy it again from the disk image.", check);
+            return fail(@"The launcher is incomplete. Copy it again from the disk image.", silent);
         }
         if ([loader containsString:@":"]) {
-            return fail(@"Move Obelisk Pilot to a path without a colon.", check);
+            return fail(@"Move Obelisk Pilot to a path without a colon.", silent);
         }
 
         NSString *mods = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         NSError *error = nil;
         if (![files createDirectoryAtPath:mods withIntermediateDirectories:NO
                             attributes:@{NSFilePosixPermissions: @0700} error:&error]) {
-            return fail(error.localizedDescription, check);
+            return fail(error.localizedDescription, silent);
         }
 
         int status = 0;
+        NSString *failure = nil;
         NSString *destination = [mods stringByAppendingPathComponent:@"Pilot"];
         if (![files copyItemAtPath:pilot toPath:destination error:&error]) {
-            status = fail(error.localizedDescription, check);
+            status = 1;
+            failure = error.localizedDescription;
         } else if (check) {
             printf("Obelisk Pilot is ready for %s\n", game.UTF8String);
         } else {
@@ -88,11 +129,21 @@ int main(int argc, const char *argv[]) {
             if ([task launchAndReturnError:&error]) {
                 [task waitUntilExit];
                 status = task.terminationStatus;
+                if (status != 0) {
+                    BOOL signaled = task.terminationReason == NSTaskTerminationReasonUncaughtSignal;
+                    failure = [NSString stringWithFormat:@"Balatro exited unexpectedly (%@ %d).",
+                               signaled ? @"signal" : @"exit code", status];
+                    NSString *path = saveDiagnostic(mods, failure);
+                    failure = path ? [failure stringByAppendingFormat:@"\n\nDiagnostic saved to\n%@", path]
+                                   : [failure stringByAppendingString:@"\n\nCould not save a diagnostic log."];
+                }
             } else {
-                status = fail(error.localizedDescription, NO);
+                status = 1;
+                failure = error.localizedDescription;
             }
         }
         [files removeItemAtPath:mods error:nil];
+        if (failure) fail(failure, silent);
         return status;
     }
 }

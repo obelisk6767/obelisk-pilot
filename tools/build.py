@@ -241,6 +241,9 @@ def mac_app(files, work):
 
 def macos(files, work):
     app = mac_app(files, work)
+    subprocess.run(
+        [sys.executable, ROOT / "tests/launcher.py", app / "Contents/MacOS/Pilot"], check=True
+    )
     (app.parent / "Applications").symlink_to("/Applications", target_is_directory=True)
     image = work / MACOS_DMG
     subprocess.run(

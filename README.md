@@ -101,6 +101,10 @@ cancel the restart without interrupting the retry.
   directory. The shared loader stays in place.
 - **macOS** — Replace the app to upgrade or move it to Trash to uninstall. The launcher
   uses a temporary mod directory. Launching from Steam bypasses this copy of Pilot.
+  If Balatro exits unexpectedly, the launcher reports the exit code or signal and
+  saves one diagnostic (up to 64 KiB) at
+  `~/Library/Logs/Obelisk Pilot/last-failure.log`. Review it for personal paths
+  before sharing it.
 - **Portable** — Move `Mods/Pilot` outside the mod directory to remove it.
 - **No panel** — Start a run, confirm the launch method and check for nested or
   duplicate Pilot folders. If a prediction fails, open Settings and retry in Hint.

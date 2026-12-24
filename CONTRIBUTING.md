@@ -26,7 +26,9 @@ To change the output directory, pass `--output DIRECTORY`. Windows users can use
 The builder checks the model hashes and caches verified Lovely archives in
 `.build/cache/`. A warm cache supports offline builds. The Windows target runs the
 Go install and rollback tests against its embedded payload. The Mac target checks
-both architectures, the app signature and the disk image. Verify a build on macOS
+both architectures, the app signature and the disk image. It runs the signed
+launcher against a stub game in a temporary home to test path detection, cleanup
+and failure reports. Verify a build on macOS
 with `(cd dist && shasum -a 256 -c SHA256SUMS)`. Separate builds in the same directory
 retain verified packages. If a previous package has changed, rebuild that target
 or use a fresh output directory. Use `all` to build every package from one revision.
