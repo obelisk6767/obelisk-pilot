@@ -103,20 +103,24 @@ cancel the restart without interrupting the retry.
 <details>
 <summary><strong>Upgrade, troubleshoot or uninstall</strong></summary>
 
-- **Windows** — Close Balatro and run the EXE again. Choose **Yes** to update or
-  repair, **No** to uninstall and confirm, or **Cancel** to leave everything as is.
-  To go straight to the removal prompt, run
-  `.\Obelisk-Pilot-Windows-x64.exe --uninstall` in PowerShell.
-  - Reinstalling skips identical files and creates no backups. Setup stops before
-    overwriting edited or unmanaged files, a different `winmm.dll` or a legacy
-    `version.dll`. Resolve any loader conflict separately.
-  - Uninstall removes only unchanged files tracked in `Mods/Pilot/.obelisk-install.json`.
-    It preserves edited and extra files, saves, settings, results and old backups.
-    Setup removes `winmm.dll` only if it installed that copy, can verify the game
-    folder and loader, and finds no other mods.
-  - The previous EXE had no install record. If all its files match, including
-    both bundled licenses, setup can recognize that copy. Continue only if you
-    used the EXE. Its existing Lovely loader stays in place.
+- **Windows** — Close Balatro and run the EXE again. **Cancel** at any prompt or
+  file picker leaves everything unchanged.
+  - Choose **Yes** to update, repair or resume an interrupted setup. Reinstalling
+    skips identical files and creates no backups. Setup stops before overwriting
+    edited or unmanaged files, a different `winmm.dll` or a legacy `version.dll`.
+  - Choose **No** to uninstall, then confirm. You can also open the confirmation
+    directly with `.\Obelisk-Pilot-Windows-x64.exe --uninstall` in PowerShell.
+    Setup removes unchanged files listed in `Mods/Pilot/.obelisk-install.json`.
+    It preserves edits, extra files, saves, settings, results and old backups.
+    If an edited or extra Lovely manifest still loads Pilot, move that manifest
+    outside `Mods` and retry.
+  - **Keep Lovely** if another Windows account or mod manager profile might use
+    this game. At the separate loader prompt, **No** (default) removes Pilot
+    alone. **Yes** also removes `winmm.dll` if setup can verify its own unchanged
+    copy and sees no other mods in your current profile.
+  - Early EXEs had no install record. Setup recognizes a complete matching copy
+    including both licenses. Continue only if you used the EXE. Its existing
+    Lovely loader stays in place.
 - **macOS** — Replace the app to upgrade or move it to Trash to uninstall. The launcher
   uses a temporary mod directory. Launching from Steam bypasses this copy of Pilot.
   If Balatro exits unexpectedly, the launcher reports the exit code or signal and

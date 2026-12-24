@@ -125,7 +125,7 @@ func TestInstallReinstallAndUninstall(t *testing.T) {
 		absent(t, filepath.Join(game, "version.dll.Pilot-backup"))
 	}
 	for i := 0; i < 2; i++ {
-		if _, err := uninstall(root, game, files); err != nil {
+		if _, err := uninstall(root, game, files, true); err != nil {
 			t.Fatal(err)
 		}
 		absent(t, pilot)
@@ -168,7 +168,7 @@ func TestUpgradePreservesUserFiles(t *testing.T) {
 	if _, err := install(root, game, files); err == nil {
 		t.Fatal("overwrote a modified file")
 	}
-	if _, err := uninstall(root, game, files); err != nil {
+	if _, err := uninstall(root, game, files, true); err != nil {
 		t.Fatal(err)
 	}
 	check(t, entry, []byte("edited"))
@@ -216,7 +216,7 @@ func TestPreserveLovely(t *testing.T) {
 			case "unavailable-game":
 				game = ""
 			}
-			if _, err := uninstall(root, game, files); err != nil {
+			if _, err := uninstall(root, game, files, true); err != nil {
 				t.Fatal(err)
 			}
 			check(t, dll, expected)
@@ -257,7 +257,7 @@ func TestPreviousWindowsInstaller(t *testing.T) {
 	if _, err := install(root, game, files); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := uninstall(root, game, files); err != nil {
+	if _, err := uninstall(root, game, files, true); err != nil {
 		t.Fatal(err)
 	}
 	check(t, other, []byte("keep"))
@@ -287,7 +287,7 @@ func TestRefuseConflicts(t *testing.T) {
 			if _, err := install(root, game, fixture()); err == nil {
 				t.Fatal("expected refusal")
 			}
-			_, err := uninstall(root, game, fixture())
+			_, err := uninstall(root, game, fixture(), false)
 			if (err != nil) != (name == "Pilot/"+receiptFile) {
 				t.Fatalf("unexpected uninstall result: %v", err)
 			}
@@ -316,7 +316,7 @@ func TestManualInstall(t *testing.T) {
 	if _, err := install(root, game, files); err == nil {
 		t.Fatal("claimed a manual installation")
 	}
-	if _, err := uninstall(root, game, files); err != nil {
+	if _, err := uninstall(root, game, files, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"Pilot/bootstrap.lua", "Pilot/lovely.toml", "Pilot/game/actions.lua"} {
@@ -343,7 +343,7 @@ func TestKeepExistingDirectoriesAndBackups(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := uninstall(root, game, fixture()); err != nil {
+	if _, err := uninstall(root, game, fixture(), false); err != nil {
 		t.Fatal(err)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
@@ -395,7 +395,7 @@ func TestRejectUnsafePaths(t *testing.T) {
 			if _, err := install(root, game, files); err == nil {
 				t.Fatal("accepted an unsafe path on repair")
 			}
-			if _, err := uninstall(root, game, files); err == nil {
+			if _, err := uninstall(root, game, files, true); err == nil {
 				t.Fatal("accepted an unsafe path on uninstall")
 			}
 			check(t, target, []byte("private"))

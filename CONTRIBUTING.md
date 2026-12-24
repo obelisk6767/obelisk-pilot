@@ -26,15 +26,21 @@ To change the output directory, pass `--output DIRECTORY`. Windows users can use
 The builder checks the model hashes and caches verified Lovely archives in
 `.build/cache/`. A warm cache supports offline builds. The Windows target runs the
 Go installer tests with the embedded payload in temporary game directories.
-They cover repeat installs, upgrades, rollback, removal and shared loaders.
-Only package paths may be managed. The install record tracks file hashes and
-which directories and loader the installer created. The Mac target checks
-both architectures, the app signature and the disk image. It runs the signed
-launcher against a stub game in a temporary home to test path detection, cleanup
-and failure reports. Verify a build on macOS
-with `(cd dist && shasum -a 256 -c SHA256SUMS)`. Separate builds in the same directory
+They cover shared game folders, cancellation, manifest conflicts, file renames,
+rollback and recovery after each step of an interrupted install or upgrade.
+The Mac target checks both architectures, the app signature and the disk image.
+It runs the signed launcher against a stub game in a temporary home to test path
+detection, cleanup and failure reports. Verify a build on macOS with
+`(cd dist && shasum -a 256 -c SHA256SUMS)`. Separate builds in the same directory
 retain verified packages. If a previous package has changed, rebuild that target
 or use a fresh output directory. Use `all` to build every package from one revision.
+
+Windows setup stores file hashes and ownership in a versioned receipt. During
+updates it records both old and new hashes so a retry can recognize either
+version. Only the embedded package and [pinned releases](installers/windows/releases.go)
+can supply paths to remove. Keep the original inventory intact for early EXEs
+without receipts. Before retiring a shipped path, ensure it is covered by a
+pinned inventory and test the upgrade and direct uninstall with the new EXE.
 
 On macOS, `"./Play Pilot.command" --check` validates a local build and game path.
 Omit `--check` to play using your regular save. Set `BALATRO_APP` to the full

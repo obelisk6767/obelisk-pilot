@@ -153,51 +153,7 @@ func run() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s, err := inspect(root, files)
-	if err != nil {
-		return "", err
-	}
-	if s.installed() && !remove {
-		prompt := "Obelisk Pilot is already installed."
-		if s.legacy {
-			prompt = "These files match an older Windows installer. Choose Cancel if you installed Pilot another way."
-		}
-		switch message(prompt+"\n\nYes — Update or repair without a backup.\nNo — Uninstall.\nCancel — Leave everything unchanged.", 0x23) {
-		case 6: // Yes
-		case 7: // No
-			remove = true
-		default:
-			return "", nil
-		}
-	}
-	if remove {
-		if !s.installed() {
-			return "No matching Windows installation was found. No files changed.", nil
-		}
-		prompt := "Remove unchanged Obelisk Pilot files?\n\nEdited files, other mods, saves, settings and results will stay in place."
-		ownsLoader := s.previous.LoaderGame != "" && !s.sharedLoader()
-		if ownsLoader {
-			prompt += "\n\nSetup will also remove its own unchanged Lovely loader if it can verify the game folder."
-		} else if s.legacy {
-			prompt += "\n\nOnly continue if you used the previous Windows installer. Lovely will stay in place."
-		}
-		if message(prompt, 0x124) != 6 { // Yes/No, default to No.
-			return "", nil
-		}
-		var game string
-		if ownsLoader {
-			game, err = findGame()
-			if err != nil {
-				return "", err
-			}
-		}
-		return uninstall(root, game, files)
-	}
-	game, err := findGame()
-	if err != nil || game == "" {
-		return "", err
-	}
-	return install(root, game, files)
+	return setup(root, files, remove, message, findGame)
 }
 
 func main() {
@@ -209,4 +165,12 @@ func main() {
 	if result != "" {
 		message(result, 0x40)
 	}
+}
+
+// MoveFileW fails if another installer created the destination first.
+func publishNew(source, target string) error {
+	if err := syscall.MoveFile(wide(source), wide(target)); err != nil {
+		return &os.LinkError{Op: "move", Old: source, New: target, Err: err}
+	}
+	return nil
 }
