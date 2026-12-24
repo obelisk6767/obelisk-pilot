@@ -49,7 +49,7 @@ local function channel()
         end,
     }
 end
-G = { GAME = {}, SETTINGS = {}, STAGES = { RUN = 1 }, STAGE = 1 }
+G = { GAME = {}, SETTINGS = { profile = 1 }, STAGES = { RUN = 1 }, STAGE = 1 }
 love = {
     window = { hasFocus = function() return focused end },
     graphics = {},
@@ -177,6 +177,53 @@ advance(6)
 answer(c.pending)
 advance(12)
 assert(exec_count == 4)
+-- Changing profiles alone must invalidate even a move previewed on the same board.
+card = {}
+advance(6)
+answer(c.pending)
+assert(c.plan and c.mode == 'Auto')
+G.SETTINGS.profile = 2
+assert(not c.step())
+advance(6)
+assert(c.mode == 'Hint' and c.pending)
+answer(c.pending)
+advance(12)
+assert(c.plan and exec_count == 4)
+hud.key('f7')
+advance(6)
+local old = assert(c.pending)
+G.GAME, card = {}, {}
+advance(6)
+assert(c.mode == 'Hint' and c.pending ~= old)
+answer(old)
+assert(not c.plan)
+answer(c.pending)
+advance(12)
+assert(c.plan and exec_count == 4)
+hud.key('f7')
+G.STAGE, active = 0, false
+advance(1)
+assert(c.mode == 'Hint')
+c.set_mode('Auto')
+assert(c.mode == 'Hint')
+G.STAGE, active = 1, true
+G.SETTINGS.profile, G.GAME, card = 1, {}, {}
+advance(6)
+answer(c.pending)
+advance(12)
+assert(c.mode == 'Hint' and c.plan and exec_count == 4)
+for _, fault in ipairs({
+    { result = { index = 1, picks = { nil, 1 } } },
+    { result = false },
+    { error = 'Nonfinite output from s2_card_score' },
+}) do
+    hud.key('f7')
+    advance(6)
+    fault.ticket = assert(c.pending)
+    c.output:push(fault)
+    advance(12)
+    assert(c.error and c.mode == 'Hint' and not c.plan and exec_count == 4)
+end
 c.stop()
 -- The game advances its run-wide hand counter after evaluate_play returns.
 G.GAME = { hands_played = 1, hands = { Pair = {} }, pseudorandom = { seed = 'TEST' }, dollars = 3 }

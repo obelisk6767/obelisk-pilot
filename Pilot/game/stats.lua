@@ -26,7 +26,8 @@ local function complete(run, result)
     end
 end
 
-function S.unsaved() return pending[G.SETTINGS.profile] ~= nil end
+-- Quitting loses every pending write, including ones from another profile.
+function S.unsaved() return next(pending) ~= nil end
 
 -- Keep retrying even if the player starts another run or switches profiles.
 local function retry(dt)
@@ -213,7 +214,7 @@ local function observe(name)
     end
 end
 
-function S.install()
+function S.install(on_start)
     local native = G.start_run
     function G:start_run(args, ...)
         local save = args and args.savetext
@@ -221,6 +222,7 @@ function S.install()
         local verified = type(saved) == 'table' and saved.checkpoint == checkpoint(save)
         local result = native(self, args, ...)
         start(save ~= nil, verified)
+        if on_start then on_start(args or {}) end
         return result
     end
     local write = save_run

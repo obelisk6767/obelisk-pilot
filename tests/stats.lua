@@ -224,13 +224,17 @@ end
 finish(true)
 local path = '4/pilot-results.tsv'
 local written = files[path]
-assert(G.GAME.pilot_run.state == 'pending')
+assert(G.GAME.pilot_run.state == 'pending' and S.unsaved())
 love.filesystem.append = append
 love.filesystem.read = function() return nil, 'simulated read failure' end
 S.update(2)
 assert(files[path] == written and S.view().error)
 love.filesystem.read = read
+G.SETTINGS.profile = 2
+assert(S.unsaved())
 S.update(6)
+assert(not S.unsaved())
+G.SETTINGS.profile = 4
 assert(files[path] == written and G.GAME.pilot_run.state == 'win' and not S.view().error)
 counts(1, 0, 1)
 

@@ -20,10 +20,30 @@ function C.stop()
         C.input:push(false)
     end
     C.input, C.output, C.thread = nil, nil, nil
+    C.restarting = nil
     C.invalidate()
 end
+local function running() return G.GAME and G.STAGES and G.STAGE == G.STAGES.RUN end
+local function same_run() return C.run == G.GAME and C.player == G.SETTINGS.profile end
+
+-- Balatro forwards the exact restart arguments to its deferred start_run.
+-- A manual start or a loaded save must not inherit permission to play.
+function C.sync_run(args)
+    local changed = args ~= nil or not same_run()
+    local requested = args and args == C.restarting and not args.savetext and C.player == G.SETTINGS.profile
+    if C.mode == 'Auto' and (not running() or changed and not requested) then C.set_mode('Hint') end
+    if not changed then return end
+    C.run, C.player = G.GAME, G.SETTINGS.profile
+    C.countdown, C.restarting, C.blocked = nil, nil, nil
+    C.invalidate()
+    reset_history(C.run)
+end
 function C.set_mode(mode)
-    C.countdown = nil
+    if mode == 'Auto' then
+        if not running() then return end
+        C.sync_run()
+    end
+    C.countdown, C.restarting = nil, nil
     C.mode = mode
     C.error = nil
     C.message = nil
@@ -122,7 +142,7 @@ local function inspect()
 end
 
 function C.step()
-    if not allowed() or not C.plan then return false end
+    if not same_run() or not running() or not allowed() or not C.plan then return false end
     local s, _, key = inspect()
     if not s or key ~= C.signature then
         C.invalidate()
@@ -148,22 +168,20 @@ function C.step()
 end
 
 function C.update(dt)
+    C.sync_run()
     C.stats.update(dt)
     C.time = C.time + math.min(dt, 0.1)
-    if C.run ~= G.GAME then
-        C.run = G.GAME
-        C.countdown, C.restarting = nil, nil
-        C.invalidate()
-        C.blocked = nil
-        reset_history(C.run)
-    end
     if C.output then
         local reply = C.output:pop()
         if reply and reply.error then
             C.fail(reply.error)
             return
         end
-        if reply and C.pending == reply.ticket then
+        if reply and C.pending and C.pending == reply.ticket then
+            if type(reply.result) ~= 'table' then
+                C.fail('Provider returned no decision')
+                return
+            end
             C.pending = nil
             C.result = reply.result
             C.next_check = 0

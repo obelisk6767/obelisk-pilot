@@ -28,7 +28,7 @@ do
         local c = load_module('controller', load_module, read, config, profiles)
         local ui = load_module('hud', c, profiles, settings, load_module)
         c.observe_scoring()
-        c.stats.install()
+        c.stats.install(c.sync_run)
         local update, draw, down, up, press, release, quit =
             love.update,
             love.draw,
@@ -50,9 +50,8 @@ do
             protect(c.update, dt)
         end
         local painted = false
-        local function foreground() return c.menu == true or c.countdown ~= nil end
         function c.paint(menu_layer, fallback)
-            if painted or menu_layer ~= foreground() then return end
+            if painted or menu_layer ~= ui.foreground() then return end
             painted = true
             local lg = love.graphics
             lg.push('all')
@@ -67,7 +66,7 @@ do
             painted = false
             draw()
             -- A game build with different render hooks can still show the HUD.
-            if not painted then c.paint(foreground(), true) end
+            if not painted then c.paint(ui.foreground(), true) end
         end
         local held = {}
         love.keypressed = function(k, scan, repeat_key)

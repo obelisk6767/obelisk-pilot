@@ -27,7 +27,7 @@ G = {
 local expected, calls = 'loss', 0
 local config = { key = 'g', model = 1 }
 local c = load('controller', load, function() end, config, load('models/profiles'))
-c.stats.install()
+c.stats.install(c.sync_run)
 local saves = 0
 local settings = load('settings')
 function settings.save() saves = saves + 1 end
@@ -37,15 +37,17 @@ local function frames(n)
         c.update(0.05)
     end
 end
+local queued
 local function newgame(seed)
-    G:start_run({
-        game = {
-            selected_back = { name = 'Blue Deck', effect = { center = { key = 'b_blue' } } },
-            viewed_back = { name = 'Red Deck' },
-            stake = 4,
-            pseudorandom = { seed = seed },
-        },
-    })
+    local args = queued or {}
+    queued = nil
+    args.game = {
+        selected_back = { name = 'Blue Deck', effect = { center = { key = 'b_blue' } } },
+        viewed_back = { name = 'Red Deck' },
+        stake = 4,
+        pseudorandom = { seed = seed },
+    }
+    G:start_run(args)
     c.stats.execute(c.profile.name, function() return true end)
     G.OVERLAY_MENU = nil
     G.STATE = 1
@@ -62,6 +64,7 @@ G.FUNCS.start_run = function(button, args)
     assert(not G.OVERLAY_MENU and button.config.id == 'restart_button')
     assert(args.stake == 4 and args.challenge == G.GAME.challenge_tab and not args.seed and not args.savetext)
     calls = calls + 1
+    queued = args
 end
 newgame('ONE')
 G.OVERLAY_MENU = popup('from_game_over')
@@ -103,6 +106,7 @@ G.OVERLAY_MENU = popup('from_game_over')
 frames(100)
 assert(calls == 1 and c.stats.view().loss == 1)
 newgame('TWO')
+assert(c.mode == 'Auto' and not c.restarting)
 G.GAME.win_notified = true
 expected = 'win'
 G.OVERLAY_MENU = popup('pause')
@@ -177,4 +181,17 @@ assert(attempts > 1 and attempts < 10 and c.stats.view().loss == 2)
 love.filesystem.append = append
 frames(200)
 assert(calls == 7 and c.stats.view().loss == 3)
+-- A manual restart with the same options cannot consume Pilot's request.
+assert(queued and c.restarting)
+queued = { stake = queued.stake }
+newgame('MANUAL')
+assert(c.mode == 'Hint' and not c.restarting)
+c.set_mode('Auto')
+G.STATE = 8
+G.OVERLAY_MENU = popup('from_game_over')
+frames(80)
+assert(calls == 8 and queued)
+G.SETTINGS.profile = 2
+newgame('DIFFERENT-PROFILE')
+assert(c.mode == 'Hint' and not c.restarting)
 print('Restart passed for results, ledger order, Hint, focus, background play, menus and challenge settings.')

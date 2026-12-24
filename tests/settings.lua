@@ -2,7 +2,7 @@
 local saved
 package.loaded.lovely = { mod_dir = '.' }
 local function launch()
-    G = { FUNCS = {}, STAGES = { RUN = 1 }, STAGE = 1, SETTINGS = {} }
+    G = { FUNCS = {}, STAGES = { RUN = 1 }, STAGE = 1, SETTINGS = { profile = 1 } }
     love = {
         graphics = {},
         filesystem = {
@@ -56,6 +56,9 @@ saved = 'space\nu320k\non\non\nu320k\n'
 check('space', true, true)
 
 tap('f8')
+tap('m')
+assert(BalatroPilot.mode == 'Hint') -- A run is required before arming Auto.
+G.GAME = {}
 tap('m')
 tap('p')
 assert(BalatroPilot.mode == 'Auto' and BalatroPilot.profile.name == model)

@@ -42,9 +42,9 @@ return function(c, dt, window_ready)
 
     -- start_run is asynchronous. Latch until the next game object is installed.
     c.countdown = nil
-    c.restarting = true
     c.invalidate()
     local args = { stake = game.stake, challenge = game.challenge and game.challenge_tab or nil }
+    c.restarting = args
     G.FUNCS.exit_overlay_menu()
     -- The native restart button ignores a previewed deck and generates a new seed.
     G.FUNCS.start_run({ config = { id = 'restart_button' } }, args)

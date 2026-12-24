@@ -68,6 +68,8 @@ G = { STAGE = 1, STAGES = { RUN = 1 }, STATE = 2, STATES = { GAME_OVER = 3 }, SE
 local profiles = load_module('models/profiles')
 local saved
 local c = { config = { key = 'g' }, time = 1, accepted = 0.7, delay = 0.65 }
+local pending = false
+c.stats = { unsaved = function() return pending end }
 function c.invalidate() c.plan = nil end
 function c.set_mode(value)
     c.mode = value
@@ -142,7 +144,7 @@ for _, size in ipairs({ { 800, 600 }, { 1280, 720 }, { 1728, 1117 }, { 2560, 108
     draw()
     assert(not hud.mouse(1, 1, 1))
     local book = { win = 0, loss = 0, rows = {} }
-    c.stats = { view = function() return book end }
+    function c.stats.view() return book end
     assert(hud.key('f8'))
     press(100, 522)
     draw()
@@ -167,19 +169,43 @@ for _, size in ipairs({ { 800, 600 }, { 1280, 720 }, { 1728, 1117 }, { 2560, 108
     assert(not c.menu and not c.stats_page)
     G.STATE = G.STATES.GAME_OVER
     G.SETTINGS.paused = true
+    local warning = 'Pilot stats unsaved. Retrying'
+    pending = true
+    assert(hud.foreground())
+    draw()
+    assert(labels[warning] and not labels.Stop and not labels.Pilot)
     c.mode = 'Auto'
+    draw()
+    assert(labels[warning] and not labels.Stop)
+    pending = false
     c.countdown = { left = 2.8 }
     draw()
     assert(labels['Next run in 3s'] and labels.Stop)
-    c.countdown.waiting = true
+    pending, c.countdown.waiting = true, true
     draw()
-    assert(labels['Save failed. Retrying'] and labels.Stop)
+    assert(labels[warning] and labels.Stop)
     assert(hud.key('f7') and c.mode == 'Hint')
     c.countdown = nil
+    draw()
+    assert(labels[warning] and not labels.Stop and not labels.F7)
     assert(hud.key('f8') and c.menu)
+    draw()
+    assert(labels[warning])
+    hud.key('s')
+    draw()
+    assert(labels[warning])
     hud.key('f8')
+    G.STAGE = 0
+    draw()
+    assert(labels[warning] and not labels.Pilot)
+    G.STAGE = 1
     G.STATE = 2
     G.SETTINGS.paused = false
+    draw()
+    assert(labels[warning] and labels.Pilot)
+    pending = false
+    draw()
+    assert(not hud.foreground() and not labels[warning] and labels.Pilot)
     c.plan = { action = { name = 'reroll_boss' }, picks = {} }
     draw()
     assert(labels['Reroll boss'][2] < labels.Space[1])

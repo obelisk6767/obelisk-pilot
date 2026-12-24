@@ -150,15 +150,20 @@ local function toggle(hit, y, label, description, on, handler)
     local cy = P.button(345, y + 18, 90, 40, 8, on and C.green or C.slate, over)
     P.text(on and 'On' or 'Off', 390, cy, 28, C.white, 'center', 74, true)
 end
-function panels.countdown(c, w, u)
-    local hit = layout((w - 316 * u) / 2, 18 * u, u)
-    local stop = hit(176, 4, 134, 42, controls.hint)
-    local waiting = c.countdown.waiting
-    local text = waiting and 'Save failed. Retrying' or 'Next run in ' .. math.ceil(c.countdown.left) .. 's'
-    P.frame(0, 0, 316, 50, waiting and C.salmon or C.green)
-    P.text(text, 87, 24, 26, waiting and C.salmon or C.mint, 'center', 156, true)
-    P.key('F7', 184, 10, 48, 28, stop)
-    P.text('Stop', 267, 24, 26, stop and C.yellow or C.white, 'center', 60, true)
+local warning = 'Pilot stats unsaved. Retrying'
+function panels.notice(c, w, u)
+    local waiting = c.stats.unsaved()
+    local text = waiting and warning or 'Next run in ' .. math.ceil(c.countdown.left) .. 's'
+    local label = waiting and 282 or 176
+    local width = label + (c.countdown and 140 or 0)
+    local hit = layout((w - width * u) / 2, 18 * u, u)
+    P.frame(0, 0, width, 50, waiting and C.salmon or C.green)
+    P.text(text, label / 2, 24, 26, waiting and C.white or C.mint, 'center', label - 20, true)
+    if c.countdown then
+        local stop = hit(label, 4, 134, 42, controls.hint)
+        P.key('F7', label + 8, 10, 48, 28, stop)
+        P.text('Stop', label + 91, 24, 26, stop and C.yellow or C.white, 'center', 60, true)
+    end
     lg.pop()
 end
 function panels.settings(c, count, w, h, u)
@@ -174,12 +179,17 @@ function panels.settings(c, count, w, h, u)
     local auto = choice(hit, 246, 'Auto', 'fast', c.mode == 'Auto', C.green, controls.auto)
     local desc = c.mode == 'Hint' and 'Highlight the next move without playing it.'
         or 'Play each move after a short preview.'
-    if c.binding then
+    if c.stats.unsaved() then
+        desc = warning
+    elseif c.binding then
         desc = 'Press a key to bind it. Esc cancels.'
+    elseif not G.GAME or G.STAGE ~= G.STAGES.RUN then
+        desc = 'Start a run to enable Auto.'
     elseif hint or auto then
         desc = 'F7 switches between Hint and Auto.'
     end
-    P.text(desc, width / 2, 166, 23, c.binding and C.yellow or C.white, 'center', width - 52)
+    local color = c.stats.unsaved() and C.salmon or c.binding and C.yellow or C.white
+    P.text(desc, width / 2, 166, 23, color, 'center', width - 52)
     P.well(26, 191, 424, 290, 10)
     local bind = hit(27, 192, 422, 62, controls.bind)
     if bind or c.binding then P.tile(30, 195, 416, 56, 7, C.slate, 0.55) end
@@ -246,7 +256,8 @@ function panels.stats(c, w, h, u)
     P.text('Model stats', 116, 42, 44, C.white, 'left', 250, true)
     P.text(book.win .. (book.win == 1 and ' win' or ' wins'), 541, 43, 29, C.mint, 'right', 138, true)
     P.text(book.loss .. (book.loss == 1 and ' loss' or ' losses'), 700, 43, 29, C.salmon, 'right', 134, true)
-    P.text(book.error or status(run), 34, 87, 24, book.error and C.salmon or C.cream, 'left', 664)
+    local issue = c.stats.unsaved() and warning or book.error
+    P.text(issue or status(run), 34, 87, 24, issue and C.salmon or C.cream, 'left', 664)
     P.well(24, 113, 684, 313, 9)
     local function columns(y, model, deck, stake, wins, losses, rate, title)
         local size = title and 22 or 26

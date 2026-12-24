@@ -147,15 +147,11 @@ local controls = {
     close = close,
 }
 local panels, marks
+function ui.foreground() return c.menu == true or c.countdown ~= nil or c.stats.unsaved() end
 function ui.draw()
     buttons = {}
-    if
-        not c.menu
-        and not c.countdown
-        and (not running() or hidden() or G.screenwipe or G.STATE == G.STATES.GAME_OVER)
-    then
-        return
-    end
+    local dock = running() and not hidden() and not G.screenwipe and G.STATE ~= G.STATES.GAME_OVER
+    if not dock and not ui.foreground() then return end
     if not panels then
         local paint = modules('ui/paint')
         marks = modules('ui/marks', paint, modules('ui/geometry'))
@@ -171,11 +167,12 @@ function ui.draw()
         else
             panels.settings(c, #profiles, w, h, scale)
         end
-    elseif c.countdown then
-        panels.countdown(c, w, u)
-    else
+        return
+    end
+    if dock and not c.countdown then
         if c.plan then marks.draw(c, u) end
         panels.dock(c, w, h, u)
     end
+    if c.countdown or c.stats.unsaved() then panels.notice(c, w, u) end
 end
 return ui
