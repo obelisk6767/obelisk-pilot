@@ -18,22 +18,42 @@ local positions = {
     j_baron = true,
 }
 local function cards(area) return area and area.cards or {} end
--- The buy button and the step key can both submit the same card before the
--- game removes it. Track card identity without writing anything to the save.
-local buying = setmetatable({}, { __mode = 'k' })
+-- Until the queued purchase moves its card, every offer sees the old balance
+-- and free slots. Release the guard on removal or a change of shop.
+local purchase
+local function buying()
+    if purchase and (not G.shop_jokers or purchase.area ~= G.shop_jokers) then purchase = nil end
+    return purchase ~= nil
+end
+
 function A.watch_purchases(invalidate)
     local buy = G.FUNCS.buy_from_shop
     if not buy then return end
+    local function retry(e)
+        if e then e.disable_button = nil end -- Restore the native one-press button.
+        return false
+    end
     G.FUNCS.buy_from_shop = function(e, ...)
         local card = e.config.ref_table
-        if not card or not card.area or card.area ~= G.shop_jokers or buying[card] then return false end
+        if buying() or not card or not card.area or card.area ~= G.shop_jokers then return retry(e) end
         local result = buy(e, ...)
         -- A rejected purchase returns false. Accepted purchases return nil.
         if result ~= false then
-            buying[card] = true
+            purchase = card
             invalidate()
         end
         return result
+    end
+    -- Rerolls, vouchers and packs can spend the same balance through other buttons.
+    -- Buy & Use calls use_card after the purchased card has already left the shop.
+    for _, name in ipairs({ 'reroll_shop', 'use_card', 'toggle_shop' }) do
+        local callback = G.FUNCS[name]
+        if callback then
+            G.FUNCS[name] = function(e, ...)
+                if G.STATE == G.STATES.SHOP and buying() then return retry(e) end
+                return callback(e, ...)
+            end
+        end
     end
 end
 
@@ -82,10 +102,7 @@ function A.ready()
     for _, v in pairs(ctl.locks or {}) do
         if v then return false end
     end
-    for _, card in ipairs(cards(G.shop_jokers)) do
-        if buying[card] then return false end
-    end
-    return true
+    return not buying()
 end
 
 -- Probe the game's own predicate without selecting, animating or moving any card.
