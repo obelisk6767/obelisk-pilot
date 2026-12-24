@@ -113,8 +113,14 @@ class PackageTests(unittest.TestCase):
             (pilot / "recovery/save.txt").write_bytes(b"private")
             (pilot / "weights/extra.bin").write_bytes(b"private")
             (pilot / "pilot-settings.txt").write_bytes(b"private")
-            (pilot / "lovely.toml").write_bytes(b"manifest")
-            (pilot / "bootstrap.lua").write_bytes(b"entry")
+            expected = set()
+            for name in build.RUNTIME_FILES:
+                path = pilot / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"required")
+                expected.add(f"Pilot/{name}")
+            for folder in ("", "game", "models", "ui"):
+                (pilot / folder / "local-debug.lua").write_bytes(b"private")
             model = pilot / "weights/test.bin"
             with patch.object(build, "WEIGHTS", {"test": build.digest(b"model")}):
                 with self.assertRaisesRegex(SystemExit, "Missing required file"):
@@ -124,7 +130,7 @@ class PackageTests(unittest.TestCase):
                     build.mod_files()
                 model.write_bytes(b"model")
                 files = build.mod_files()
-            expected = {"Pilot/bootstrap.lua", "Pilot/lovely.toml", "Pilot/weights/test.bin"}
+            expected.add("Pilot/weights/test.bin")
             self.assertEqual(set(files), expected)
             first, second = root / "one.zip", root / "two.zip"
             build.archive(first, files)
@@ -133,3 +139,12 @@ class PackageTests(unittest.TestCase):
             with ZipFile(first) as archive:
                 self.assertEqual(set(archive.namelist()), expected)
                 self.assertEqual(archive.read("Pilot/weights/test.bin"), b"model")
+
+    def test_missing_runtime_fails_before_packaging(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(build, "ROOT", Path(temp)):
+            pilot = Path(temp) / "Pilot"
+            pilot.mkdir()
+            (pilot / "bootstrap.lua").write_bytes(b"entry")
+            (pilot / "local-debug.lua").write_bytes(b"private")
+            with self.assertRaisesRegex(SystemExit, r"Missing required file: .*controller\.lua"):
+                build.mod_files()

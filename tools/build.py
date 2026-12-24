@@ -34,6 +34,29 @@ ARCHIVES = {
 WEIGHTS = {
     "obelisk-1.0": "534ca7d32d9002cea51dc75c6c016234d0ef3b5abf05a2d0d910ac87e921366e",
 }
+RUNTIME_FILES = (
+    "bootstrap.lua",
+    "controller.lua",
+    "game/actions.lua",
+    "game/execute.lua",
+    "game/history.lua",
+    "game/records.lua",
+    "game/restart.lua",
+    "game/stats.lua",
+    "hud.lua",
+    "lovely.toml",
+    "models/balatronet.lua",
+    "models/catalog.lua",
+    "models/cest.lua",
+    "models/hand.lua",
+    "models/profiles.lua",
+    "settings.lua",
+    "ui/geometry.lua",
+    "ui/marks.lua",
+    "ui/paint.lua",
+    "ui/panels.lua",
+    "worker.lua",
+)
 
 
 def release_version(manifest, ref=""):
@@ -99,17 +122,16 @@ def download(name):
 def mod_files():
     """Allow only the runtime and pinned weights, even from a developer checkout."""
     source = ROOT.resolve() / "Pilot"
-    paths = [source / "lovely.toml"]
-    for folder in ("", "game", "models", "ui"):
-        paths.extend(sorted((source / folder).glob("*.lua")))
+    inventory = dict.fromkeys(RUNTIME_FILES)
+    inventory.update({f"weights/{name}.bin": value for name, value in WEIGHTS.items()})
     files = {}
-    for path in paths:
-        if path.is_symlink() or not path.resolve().is_relative_to(source):
+    for name, expected in inventory.items():
+        path = source / name
+        if path.resolve() != path:
             raise SystemExit(f"Unexpected mod source path: {path}")
-        files[path.relative_to(source.parent).as_posix()] = path.read_bytes()
-    for name, expected in WEIGHTS.items():
-        relative = f"Pilot/weights/{name}.bin"
-        files[relative] = verified(ROOT / relative, expected)
+        if not path.is_file():
+            raise SystemExit(f"Missing required file: {path}")
+        files[f"Pilot/{name}"] = verified(path, expected) if expected is not None else path.read_bytes()
     return files
 
 
