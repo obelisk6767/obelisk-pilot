@@ -36,11 +36,13 @@ discards and gold stars mark targets. Corners highlight buttons and shop items.
 | **F8 → S** | See wins and losses by model, deck and stake |
 
 **Auto plays on your current save.** It can spend money, sell jokers and
-skip blinds. Background play and automatic restarts start disabled. Press
-**F7** during the three-second countdown to cancel a restart.
+skip blinds. Changing profiles, leaving a run, or starting or loading a run
+yourself returns Pilot to Hint. Background play and automatic restarts start
+disabled. Press **F7** during the three-second countdown to cancel a restart.
 
 Results count only when one model makes every move. Both the step key and
-Auto qualify. A manual move or sort excludes the run.
+Auto qualify. A manual move or sort excludes the run. If Pilot reports unsaved
+stats, keep the game open until the warning clears.
 
 To uninstall, disable Pilot in your profile or move its folder outside
 the mod directory. Your saves, settings and result history stay in place.

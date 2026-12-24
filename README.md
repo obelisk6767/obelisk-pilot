@@ -67,8 +67,12 @@ Blue arrows mark plays, red crosses mark discards and gold stars mark targets.
 Corners frame the next button or item. Red corners indicate a sale.
 
 **Auto acts on your current save.** It previews each move, rechecks the board, then
-acts. It can spend money and sell jokers. Background play and automatic restart
-are off by default. Press **F7** during the three-second countdown to cancel a restart.
+acts. It can spend money and sell jokers. Leaving the run, changing profiles,
+or manually starting or loading a run returns Pilot to Hint. Only a restart
+requested by Pilot on the same profile keeps Auto enabled.
+
+Background play and automatic restart are off by default. Press **F7** during
+the three-second countdown to cancel a restart.
 
 ## Model
 
@@ -77,10 +81,11 @@ are off by default. Press **F7** during the three-second countdown to cancel a r
 available action, then its targets. The [inference file](Pilot/weights/obelisk-1.0.bin)
 is included in a normal Git clone.
 
-The model won **561 of 1,000 runs (56.1%)** on Red Deck, Gold Stake in a blind
-simulator evaluation. Live games can draw different cards and tags from the same
-seed. Pilot targets vanilla Balatro and skips unsupported positions, including
-hands larger than 16 cards.
+The model won **561 of 1,000 simulated runs (56.1%)** on Red Deck, Gold Stake.
+Training used the same [evaluation seeds](CONTRIBUTING.md#obelisk-10-evaluation)
+to monitor successive checkpoints. Live games can draw different cards and tags
+from the same seed. Pilot targets vanilla Balatro and skips unsupported positions,
+including hands larger than 16 cards.
 
 ## Saves and upgrades
 
@@ -96,9 +101,10 @@ Find `pilot-settings.txt` and `<profile>/pilot-results.tsv` in the Balatro save 
 Existing runs and results recorded under `u320k` appear as Obelisk 1.0. Pilot
 leaves earlier ledger entries intact and keeps results from other models separate.
 
-If a result cannot be saved, Pilot pauses automatic restarts and retries while
-the game is open. Keep the game open until the warning clears. Press **F7** to
-cancel the restart without interrupting the retry.
+If a result cannot be saved, Pilot shows **Pilot stats unsaved. Retrying** in
+either mode and pauses automatic restarts. Keep the game open until the warning
+clears. Press **F7** during a countdown to cancel the restart. Retries continue
+even if you switch profiles. Quitting discards any results still waiting to save.
 
 <details>
 <summary><strong>Upgrade, troubleshoot or uninstall</strong></summary>
@@ -117,6 +123,9 @@ cancel the restart without interrupting the retry.
     directly with `.\Obelisk-Pilot-Windows-x64.exe --uninstall` in PowerShell.
     Setup checks ownership and file contents against `Mods/Pilot/.obelisk-install.json`.
     It preserves edits, extra files, saves, settings, results and old backups.
+    If removal stops, rerun the same EXE and choose **No** to finish. Setup
+    checks the identity of each remaining file so a replacement with identical
+    contents stays in place.
     If an edited or extra Lovely manifest still loads Pilot, move that manifest
     outside `Mods` and retry.
   - **Keep Lovely** if another Windows account or mod manager profile might use
@@ -125,8 +134,7 @@ cancel the restart without interrupting the retry.
     copy and sees no other mods in your current profile.
   - Early EXEs had no install record. Setup recognizes a complete matching copy
     including both licenses. Continue only if you used the EXE. Its existing
-    Lovely loader stays in place. If removal stops, run the EXE again and choose
-    **No** to finish uninstalling.
+    Lovely loader stays in place.
 - **macOS** — Replace the app to upgrade or move it to Trash to uninstall. The launcher
   uses a temporary mod directory. Launching from Steam bypasses this copy of Pilot.
   If Balatro exits unexpectedly, the launcher reports the exit code or signal and

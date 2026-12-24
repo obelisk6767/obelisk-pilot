@@ -13,8 +13,8 @@ python3 tools/build.py mod
 
 The suite runs without a game window. It checks the action encoder, invalid and
 stale replies, settings migration, score recovery, restarts, stats and HUD geometry.
-The illegal-decision test deliberately triggers one rejection. For Obelisk 1.0,
-64 decisions and target masks must agree with PyTorch. Three fixed positions
+Fault tests deliberately reject sparse target lists and non-finite model scores.
+For Obelisk 1.0, 64 decisions and target masks must agree with PyTorch. Three fixed positions
 also check 17 action probabilities. macOS runs both Accelerate and portable math.
 
 ## Packages
@@ -23,11 +23,13 @@ See the [build targets](README.md#build-from-source) for commands and prerequisi
 To change the output directory, pass `--output DIRECTORY`. Windows users can use
 `python` in place of `python3`.
 
+List each runtime file in `RUNTIME_FILES` in [the builder](tools/build.py).
+All packages use that list, including builds from a source archive without Git.
 The builder checks the model hashes and caches verified Lovely archives in
 `.build/cache/`. A warm cache supports offline builds. The Windows target runs the
 Go installer tests with the embedded payload in temporary game directories.
 They cover shared game folders, cancellation, manifest conflicts, file renames,
-rollback and recovery after each step of an interrupted install or upgrade.
+rollback and recovery after each step of an interrupted install, upgrade or removal.
 The Mac target checks both architectures, the app signature and the disk image.
 It runs the signed launcher against a stub game in a temporary home to test path
 detection, cleanup and failure reports. Verify a build on macOS with
@@ -38,8 +40,10 @@ or use a fresh output directory. Use `all` to build every package from one revis
 Windows setup stores file hashes and ownership in a versioned receipt. During
 an update, it disables the verified manifest before changing dependencies and
 restores it last. Recovery checks the staged file's identity at its destination
-and verifies its hash. A failed rollback keeps the recovery record. The tests
-simulate interruptions, manual replacements and a locked file during rollback.
+and verifies its hash. Before removing the manifest, setup records the identity
+and hash of each verified removal target, including Lovely if selected. Restoring
+a deleted file during rollback updates its identity before publication. A failed
+rollback keeps the recovery record.
 
 Only the embedded package and [pinned releases](installers/windows/releases.go)
 can supply paths to remove. Keep the original inventory intact for early EXEs
@@ -91,7 +95,34 @@ without publishing to either site.
 - [Profiles](Pilot/models/profiles.lua) pairs each adapter with an inference engine.
   The first entry is the default. An adapter implements `encode(snapshot)`. Its
   engine returns a predictor that emits `{index = 1, picks = {2, 5}}` using one-based
-  positions in the offered actions and hand. Use an empty list for untargeted moves.
+  positions in the offered actions and hand. Target lists must be dense, with
+  no gaps or duplicate picks. Use an empty list for untargeted moves.
+
+## Obelisk 1.0 evaluation
+
+The greedy EMA policy at update 320,000 won 561 games and lost 439 on Red Deck,
+Gold Stake. All 1,000 seeds were distinct. The simulator recorded zero refusals
+and zero truncations. The same panel tracked progress across training checkpoints.
+
+| Evaluation input | Value |
+| --- | --- |
+| BalatroNet and simulator revision | `371604f015f37b88ded836810b83d93427a95971` |
+| Evaluation | `blind1000_4m_v2_shaping025_u320000_latest` |
+| Frozen panel | `b_red-s8-blind1000` |
+| Limits | 2,500 steps, 4 free moves |
+| Checkpoint SHA-256 | `ea29827747a020204215d29019713907da4608cb8a971099351442e3faac0908` |
+| Results SHA-256 | `5ac53863b14417a79576c899677023d63ba871dc7df68a6199389ac8e4e3a0d6` |
+
+To reconstruct the panel, hash the ASCII string `balatronet-blind-b_red-s8:N`
+with SHA-256 for each decimal index `N` from 0 through 999. Read the first
+eight bytes as an unsigned little-endian integer. Take eight base-35 digits,
+least significant first, using `123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ` as the
+alphabet. For the results digest, sort by seed and hash the concatenated ASCII
+rows `seed<TAB>won<LF>`, where `won` is 1 for a win and 0 for a loss.
+
+Replaying the full evaluation requires the original simulator and checkpoint.
+The [reference tests](tests/policy.lua) check inference on fixed positions.
+They do not measure a live-game win rate.
 
 ## Changing a model
 
