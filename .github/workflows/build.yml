@@ -130,7 +130,8 @@ jobs:
           tag="$GITHUB_REF_NAME"
           check_tag() {
             local commit
-            commit=$(gh api "$repo/commits/tags/$tag" --jq .sha)
+            # Resolve the full ref to the commit, including for annotated tags.
+            commit=$(gh api "$repo/commits/refs/tags/$tag" --jq .sha)
             if [[ "$commit" != "$GITHUB_SHA" ]]; then
               echo "::error::The tag no longer points to the tested commit."
               exit 1
