@@ -1,0 +1,216 @@
+-- Model attribution is independent of Balatro's own saves and achievements.
+local files = {}
+local next_tick = 0
+love = {
+    timer = {
+        getTime = function()
+            next_tick = next_tick + 1
+            return next_tick
+        end,
+    },
+    filesystem = {
+        getInfo = function(k) return files[k] end,
+        read = function(k) return files[k] end,
+        append = function(k, s)
+            files[k] = (files[k] or '') .. s
+            return true
+        end,
+    },
+}
+local function copy(t)
+    if type(t) ~= 'table' then return t end
+    local c = {}
+    for k, v in pairs(t) do
+        c[k] = copy(v)
+    end
+    return c
+end
+local calls = dofile('Pilot/game/execute.lua').calls
+local S
+local function boot(profile)
+    G = {
+        STAGES = { RUN = 1 },
+        STAGE = 1,
+        SETTINGS = { profile = profile or 1 },
+        GAME = {},
+        STATES = { GAME_OVER = 99 },
+        STATE = 1,
+        FUNCS = {},
+        CONTROLLER = { dragging = {} },
+        hand = { cards = {} },
+        jokers = { cards = {} },
+    }
+    local function action() return true end
+    for _, n in pairs(calls) do
+        G.FUNCS[n] = action
+    end
+    G.FUNCS.sort_hand_suit = action
+    G.FUNCS.sort_hand_value = action
+    function G:start_run(args)
+        self.STATE = 1
+        self.GAME = args.savetext and args.savetext.GAME
+            or {
+                selected_back = { effect = { center = { key = args.deck or 'b_red' } } },
+                stake = args.stake or 4,
+                pseudorandom = { seed = 'REPEAT' },
+                hands_played = 0,
+                dollars = 4,
+            }
+    end
+    function save_run()
+        G.culled_table =
+            { GAME = copy(G.GAME), STATE = G.STATE, cardAreas = { hand = { cards = { { sort_id = 5 } } } } }
+    end
+    local profiles = dofile('Pilot/models/profiles.lua')
+    local records = assert(loadfile('Pilot/game/records.lua'))(profiles)
+    S = assert(loadfile('Pilot/game/stats.lua'))(records, calls)
+    S.install()
+end
+local function move(name) assert(S.execute(name or 'Alpha', G.FUNCS.select_blind)) end
+local function finish(win)
+    G.GAME.won = true -- Also set on a failed Ante 8 boss.
+    G.GAME.win_notified = win
+    if not win then G.STATE = 99 end
+    S.update()
+    S.update()
+end
+local function counts(win, loss, groups)
+    local b = S.view()
+    assert(b.win == win and b.loss == loss and #b.rows == groups)
+end
+boot()
+G:start_run({})
+assert(not S.execute('Another', function() return false end))
+move()
+G.FUNCS.discard_cards_from_highlighted(nil, true)
+G.FUNCS.use_card({}, true)
+G.FUNCS.use_card({}, nil, true)
+assert(S.execute('Alpha', function()
+    save_run()
+    return true
+end))
+local saved = copy(G.culled_table)
+assert(saved.GAME.pilot_run.moves == 2)
+boot()
+G:start_run({ savetext = copy(saved) })
+move()
+assert(G.GAME.pilot_run.moves == 3)
+finish(true)
+finish(false) -- Endless
+counts(1, 0, 1)
+boot()
+G:start_run({ savetext = copy(saved) })
+finish(false)
+counts(1, 0, 1)
+G:start_run({})
+move()
+finish(false)
+counts(1, 1, 1)
+G:start_run({ deck = 'b_blue' })
+move()
+finish(false)
+G:start_run({ stake = 8 })
+move()
+finish(true)
+G:start_run({})
+move('Beta')
+finish(true)
+counts(3, 2, 4)
+local rows = S.view().rows
+assert(rows[2].model == 'Alpha' and rows[2].deck == 'b_red' and rows[2].stake == 4)
+assert(rows[2].win == 1 and rows[2].loss == 1)
+G:start_run({})
+move()
+save_run()
+local mixed = copy(G.culled_table)
+move('Beta')
+finish(true)
+counts(3, 2, 4)
+boot()
+G:start_run({ savetext = mixed })
+finish(true)
+counts(3, 2, 4)
+for _, name in ipairs({
+    'play_cards_from_highlighted',
+    'discard_cards_from_highlighted',
+    'skip_blind',
+    'cash_out',
+    'toggle_shop',
+    'buy_from_shop',
+    'use_card',
+    'select_blind',
+    'reroll_shop',
+    'reroll_boss',
+    'skip_booster',
+    'sell_card',
+    'sort_hand_suit',
+    'sort_hand_value',
+}) do
+    G:start_run({})
+    move()
+    G.FUNCS[name]({})
+    move()
+    finish(false)
+    assert(G.GAME.pilot_run.state == 'manual', name)
+end
+counts(3, 2, 4)
+G:start_run({})
+move()
+local a, b = { area = G.hand }, { area = G.hand }
+G.hand.cards = { a, b }
+G.CONTROLLER.dragging.target = a
+S.update()
+G.hand.cards = { b, a }
+G.CONTROLLER.dragging.target = nil
+S.update()
+assert(G.GAME.pilot_run.state == 'manual')
+finish(false)
+G:start_run({})
+move()
+save_run()
+local changed = copy(G.culled_table)
+changed.GAME.dollars = 3
+G:start_run({ savetext = changed })
+assert(not G.GAME.pilot_run)
+move()
+finish(true)
+local old = copy(saved)
+old.GAME.pilot_run = nil
+G:start_run({ savetext = old })
+move()
+finish(false)
+G:start_run({}) -- No moves
+finish(false)
+G:start_run({})
+move()
+G:start_run({}) -- Abandoned
+counts(3, 2, 4)
+boot(2)
+counts(0, 0, 0)
+G:start_run({})
+move()
+finish(true)
+counts(1, 0, 1)
+boot()
+counts(3, 2, 4)
+-- A rename of the same weight must not split results or disqualify a resumed run.
+files['3/pilot-results.tsv'] = 'old-run\tu320k\tb_red\t4\twin\t5\tSEED\t1\n'
+boot(3)
+G:start_run({})
+move('u320k')
+save_run()
+local previous = copy(G.culled_table)
+boot(3)
+G:start_run({ savetext = previous })
+assert(G.GAME.pilot_run.model == 'Obelisk 1.0')
+move('Obelisk 1.0')
+finish(false)
+counts(1, 1, 1)
+assert(S.view().rows[1].model == 'Obelisk 1.0')
+assert(files['3/pilot-results.tsv']:find('old-run\tu320k\t', 1, true) == 1)
+assert(files['3/pilot-results.tsv']:find('\tObelisk 1.0\t', 1, true))
+boot(3)
+counts(1, 1, 1)
+print(
+    'Stats passed for wins, final boss losses, endless, resumes, duplicate saves, manual and mixed play, profiles and groups.'
+)

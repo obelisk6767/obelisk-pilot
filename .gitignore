@@ -1,0 +1,22 @@
+# Local builds and development tools
+/.build/
+/dist/
+__pycache__/
+.venv/
+*.log
+.DS_Store
+
+# Keep personal saves and recovery data out of the repository.
+/.runtime
+/backups/
+/Pilot/recovery/
+*.jkr
+pilot-results.tsv
+pilot-settings.txt
+*.pt
+*.pth
+
+# Only ship the inference models declared in the release builder.
+/Pilot/weights/*
+!/Pilot/weights/obelisk-1.0.bin
+.ruff_cache/

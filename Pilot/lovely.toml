@@ -1,0 +1,27 @@
+[manifest]
+version = "1.0.0"
+dump_lua = false
+priority = 100
+
+[[patches]]
+[patches.copy]
+target = "main.lua"
+position = "append"
+sources = ["bootstrap.lua"]
+
+# Keep hints under card tooltips and draw the settings panel under the game cursor.
+[[patches]]
+[patches.pattern]
+target = "game.lua"
+pattern = "for k, v in pairs(self.I.POPUP) do"
+position = "before"
+payload = "if BalatroPilot then BalatroPilot.paint(false) end"
+match_indent = true
+
+[[patches]]
+[patches.pattern]
+target = "game.lua"
+pattern = "self.CURSOR:translate_container()"
+position = "before"
+payload = "if BalatroPilot then BalatroPilot.paint(true) end"
+match_indent = true

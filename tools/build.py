@@ -1,0 +1,314 @@
+"""Build offline Obelisk Pilot installers from one verified set of mod files."""
+
+import argparse
+import hashlib
+import os
+import plistlib
+import shutil
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+INSTALLERS = ROOT / "installers"
+CACHE = ROOT / ".build/cache"
+APP = "Obelisk Pilot"
+LOVELY = "https://github.com/ethangreen-dev/lovely-injector/releases/download/v0.10.0"
+ARCHIVES = {
+    "lovely-aarch64-apple-darwin.tar.gz": "77aeab72adb4e89a5ff6f4df17c4035236d047f46f7513092b042b1558302436",
+    "lovely-x86_64-apple-darwin.tar.gz": "0c9e08cac8837b500290a4106221da364ce3610bc0d4a927ba02d6c48e84cf5a",
+    "lovely-x86_64-pc-windows-msvc.zip": "7f481f984ab8ee633c90ce18220c88a2da8f93ca86b6c3e3ff70a725c05807ab",
+}
+WEIGHTS = {
+    "obelisk-1.0": "534ca7d32d9002cea51dc75c6c016234d0ef3b5abf05a2d0d910ac87e921366e",
+}
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def verified(path, expected):
+    if not path.is_file():
+        raise SystemExit(f"Missing required file: {path}")
+    data = path.read_bytes()
+    if digest(data) != expected:
+        raise SystemExit(f"SHA-256 mismatch: {path}")
+    return data
+
+
+def download(name):
+    """Cache only verified loader archives. Never extract a whole third-party tree."""
+    path = CACHE / name
+    if not path.exists():
+        CACHE.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=CACHE) as scratch:
+            part = Path(scratch) / name
+            subprocess.run(
+                [
+                    "curl",
+                    "--proto",
+                    "=https",
+                    "--fail",
+                    "--silent",
+                    "--show-error",
+                    "--location",
+                    "--retry",
+                    "3",
+                    "--max-time",
+                    "120",
+                    "--output",
+                    part,
+                    f"{LOVELY}/{name}",
+                ],
+                check=True,
+            )
+            verified(part, ARCHIVES[name])
+            part.replace(path)
+    else:
+        verified(path, ARCHIVES[name])
+    return path
+
+
+def mod_files():
+    """Allow only the runtime and pinned weights, even from a developer checkout."""
+    source = ROOT.resolve() / "Pilot"
+    paths = [source / "lovely.toml"]
+    for folder in ("", "game", "models", "ui"):
+        paths.extend(sorted((source / folder).glob("*.lua")))
+    files = {}
+    for path in paths:
+        if path.is_symlink() or not path.resolve().is_relative_to(source):
+            raise SystemExit(f"Unexpected mod source path: {path}")
+        files[path.relative_to(source.parent).as_posix()] = path.read_bytes()
+    for name, expected in WEIGHTS.items():
+        relative = f"Pilot/weights/{name}.bin"
+        files[relative] = verified(ROOT / relative, expected)
+    return files
+
+
+def archive(path, files):
+    """Use stable order, permissions and timestamps on every build host."""
+    with ZipFile(path, "w") as out:
+        for name, data in sorted(files.items()):
+            entry = ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            out.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=6)
+    with ZipFile(path) as result:
+        if sorted(result.namelist()) != sorted(files) or any(
+            result.read(name) != data for name, data in files.items()
+        ):
+            raise SystemExit(f"Archive validation failed: {path}")
+
+
+def windows(files, work):
+    go = shutil.which("go")
+    if not go:
+        raise SystemExit("Install Go 1.23 or newer to build the Windows installer.")
+    goroot = Path(subprocess.check_output([go, "env", "GOROOT"], text=True).strip())
+    with ZipFile(download("lovely-x86_64-pc-windows-msvc.zip")) as loader:
+        dll = loader.read("winmm.dll")
+
+    source = work / "windows"
+    shutil.copytree(INSTALLERS / "windows", source)
+    payload = source / "payload.zip"
+    archive(
+        payload,
+        {
+            **files,
+            "winmm.dll": dll,
+            "Pilot/LICENSE-Lovely.md": (INSTALLERS / "LICENSE-Lovely.md").read_bytes(),
+            "Pilot/LICENSE-Go.txt": (goroot / "LICENSE").read_bytes(),
+        },
+    )
+    env = dict(
+        os.environ, GOTOOLCHAIN="local", GOPROXY="off", CGO_ENABLED="0", PILOT_TEST_PACKAGE=str(payload)
+    )
+
+    def run(*args):
+        subprocess.run([go, *args], cwd=source, env=env, check=True)
+
+    # Exercise upgrades and rollback using the exact payload before embedding it.
+    run("test", "-count=1", "./...")
+    env.update(GOOS="windows", GOARCH="amd64", GOAMD64="v1")
+    run("vet", "./...")
+    blob = payload.read_bytes()
+    exe = work / "Obelisk-Pilot-Windows-x64.exe"
+    flags = f"-s -w -H=windowsgui -X main.digest={digest(blob)}"
+    run("build", "-buildvcs=false", "-trimpath", "-ldflags", flags, "-o", exe, ".")
+    binary = exe.read_bytes()
+    pe = struct.unpack_from("<I", binary, 60)[0]
+    if (
+        binary[:2] != b"MZ"
+        or binary[pe : pe + 6] != b"PE\0\0\x64\x86"
+        or struct.unpack_from("<H", binary, pe + 24 + 68)[0] != 2
+        or blob not in binary
+        or digest(blob).encode("ascii") not in binary
+    ):
+        raise SystemExit("Windows executable or embedded payload verification failed.")
+    return exe
+
+
+def mac_icon(work, destination):
+    iconset = work / "Pilot.iconset"
+    iconset.mkdir()
+    for size in (16, 32, 128, 256, 512):
+        for suffix, scale in (("", 1), ("@2x", 2)):
+            image = iconset / f"icon_{size}x{size}{suffix}.png"
+            subprocess.run(
+                ["sips", "-Z", str(size * scale), ROOT / "docs/icon.png", "--out", image],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+    subprocess.run(["iconutil", "-c", "icns", iconset, "-o", destination], check=True)
+
+
+def mac_app(files, work):
+    app = work / "image" / f"{APP}.app"
+    contents = app / "Contents"
+    resources = contents / "Resources"
+    binary = contents / "MacOS/Pilot"
+    loader = contents / "Frameworks/liblovely.dylib"
+    for directory in (binary.parent, loader.parent, resources):
+        directory.mkdir(parents=True)
+    for name, data in files.items():
+        target = resources / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    shutil.copyfile(INSTALLERS / "LICENSE-Lovely.md", resources / "LICENSE-Lovely.md")
+    mac_icon(work, resources / "Pilot.icns")
+    (contents / "Info.plist").write_bytes(
+        plistlib.dumps(
+            {
+                "CFBundleExecutable": binary.name,
+                "CFBundleIdentifier": "io.github.obelisk6767.obelisk-pilot",
+                "CFBundleName": APP,
+                "CFBundleIconFile": "Pilot.icns",
+                "CFBundlePackageType": "APPL",
+                "CFBundleShortVersionString": "1.0.0",
+                "CFBundleVersion": "1",
+                "LSMinimumSystemVersion": "11.0",
+                "LSUIElement": True,
+            }
+        )
+    )
+
+    slices = []
+    for arch in ("aarch64", "x86_64"):
+        path = work / f"lovely-{arch}.dylib"
+        with tarfile.open(download(f"lovely-{arch}-apple-darwin.tar.gz")) as release:
+            path.write_bytes(release.extractfile("liblovely.dylib").read())
+        slices.append(path)
+    subprocess.run(["lipo", "-create", *slices, "-output", loader], check=True)
+    subprocess.run(
+        [
+            "clang",
+            "-arch",
+            "arm64",
+            "-arch",
+            "x86_64",
+            "-mmacosx-version-min=11.0",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-O2",
+            "-fobjc-arc",
+            "-framework",
+            "Cocoa",
+            INSTALLERS / "macos/main.m",
+            "-o",
+            binary,
+        ],
+        check=True,
+    )
+    for path in (loader, binary):
+        archs = subprocess.check_output(["lipo", "-archs", path], text=True).split()
+        if set(archs) != {"arm64", "x86_64"}:
+            raise SystemExit(f"Expected a universal macOS binary: {path}")
+    for path in (loader, app):
+        subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", path], check=True)
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+    return app
+
+
+def macos(files, work):
+    app = mac_app(files, work)
+    (app.parent / "Applications").symlink_to("/Applications", target_is_directory=True)
+    image = work / "Obelisk-Pilot-macOS.dmg"
+    subprocess.run(
+        [
+            "hdiutil",
+            "create",
+            "-quiet",
+            "-volname",
+            APP,
+            "-srcfolder",
+            app.parent,
+            "-fs",
+            "HFS+",
+            "-format",
+            "UDZO",
+            image,
+        ],
+        check=True,
+    )
+    subprocess.run(["hdiutil", "verify", "-quiet", image], check=True)
+    return image
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "target",
+        choices=["all", "windows", "macos", "mod", "run"],
+        nargs="?",
+        default={"darwin": "macos", "win32": "windows"}.get(sys.platform, "mod"),
+        help="Defaults to the native installer on macOS or Windows and the portable ZIP elsewhere.",
+    )
+    parser.add_argument("--output", type=Path, default=ROOT / "dist")
+    parser.add_argument(
+        "--check", action="store_true", help="Validate the run target without launching Balatro"
+    )
+    args = parser.parse_args()
+    if args.check and args.target != "run":
+        parser.error("--check applies to the run target")
+    if args.target in ("macos", "all", "run") and sys.platform != "darwin":
+        parser.error("macOS packaging needs a Mac. Use 'windows' or 'mod' on other hosts.")
+
+    files = mod_files()
+    with tempfile.TemporaryDirectory(prefix="obelisk-") as scratch:
+        work = Path(scratch).resolve()
+        if args.target == "run":
+            binary = mac_app(files, work) / "Contents/MacOS/Pilot"
+            subprocess.run([binary, *(["--check"] if args.check else [])], check=True)
+            return
+
+        outputs = []
+        if args.target in ("all", "mod"):
+            portable = work / "Obelisk-Pilot-Mod.zip"
+            archive(portable, files)
+            outputs.append(portable)
+        if args.target in ("all", "windows"):
+            outputs.append(windows(files, work))
+        if args.target in ("all", "macos"):
+            outputs.append(macos(files, work))
+
+        args.output.mkdir(parents=True, exist_ok=True)
+        hashes = []
+        for artifact in outputs:
+            target = args.output / artifact.name
+            expected = digest(artifact.read_bytes())
+            shutil.copyfile(artifact, target)
+            verified(target, expected)
+            hashes.append(f"{expected}  {artifact.name}\n")
+        (args.output / "SHA256SUMS").write_bytes("".join(hashes).encode("ascii"))
+        print("".join(hashes), end="")
+
+
+if __name__ == "__main__":
+    main()

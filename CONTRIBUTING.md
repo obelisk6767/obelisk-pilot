@@ -1,0 +1,74 @@
+# Development guide
+
+## Local checks
+
+Use Python 3.9+ and LuaJIT 2.1. The build tools use the Python standard library.
+The runtime tests use the `luajit` executable on PATH. On macOS they can fall back
+to Balatro's bundled framework. Set `LUA_LIB` to override the shared library path.
+
+```sh
+python3 tools/test.py
+python3 tools/build.py mod
+```
+
+The suite runs without a game window. It checks the action encoder, invalid and
+stale replies, settings migration, score recovery, restarts, stats and HUD geometry.
+The illegal-decision test deliberately triggers one rejection. For Obelisk 1.0,
+64 decisions and target masks must agree with PyTorch. Three fixed positions
+also check 17 action probabilities. macOS runs both Accelerate and portable math.
+
+## Packages
+
+See the [build targets](README.md#build-from-source) for commands and prerequisites.
+To change the output directory, pass `--output DIRECTORY`. Windows users can use
+`python` in place of `python3`.
+
+The builder checks the model hashes and caches verified Lovely archives in
+`.build/cache/`. A warm cache supports offline builds. The Windows target runs the
+Go install and rollback tests against its embedded payload. The Mac target checks
+both architectures, the app signature and the disk image. Verify a build on macOS
+with `(cd dist && shasum -a 256 -c SHA256SUMS)`.
+
+On macOS, `"./Play Pilot.command" --check` validates a local build and game path.
+Omit `--check` to play using your regular save. Set `BALATRO_APP` to the full
+path of `Balatro.app` to override detection.
+
+[GitHub Actions](.github/workflows/build.yml) tests pull requests and builds on
+pushes to `main`, version tags (`v*`) and manual runs. Successful non-PR jobs
+upload artifacts. The workflow has read-only repository permissions.
+
+## Runtime map
+
+- [Bootstrap](Pilot/bootstrap.lua) installs the Lovely hooks. Keep the folder name
+  `Pilot` and the settings and save keys stable across upgrades.
+- [Controller](Pilot/controller.lua) captures legal actions, sends observations to
+  the [worker](Pilot/worker.lua) and revalidates the response before execution.
+  Live game objects stay on the main thread.
+- [Game](Pilot/game) owns actions, score history, the run ledger and restart logic.
+  [HUD](Pilot/hud.lua) routes input. [UI](Pilot/ui) draws panels and card markers.
+- [Profiles](Pilot/models/profiles.lua) pairs each adapter with an inference engine.
+  The first entry is the default. An adapter implements `encode(snapshot)`. Its
+  engine returns a predictor that emits `{index = 1, picks = {2, 5}}` using one-based
+  positions in the offered actions and hand. Use an empty list for untargeted moves.
+
+## Changing a model
+
+[The exporter](tools/export.py) needs the training environment, including PyTorch,
+BalatroNet and its simulator. These dependencies are only needed for new exports.
+
+```sh
+python3 tools/export.py checkpoint.pt > Pilot/weights/example.bin
+python3 tools/export.py checkpoint.pt --vectors 64 > tests/fixtures/example.lua
+```
+
+Register the profile, allow the file in [the ignore list](.gitignore), pin its
+SHA-256 in [the builder](tools/build.py), and update
+the fixed-position expectations in [the replay fixture](tests/fixtures/pc5si46r.lua).
+Use a new model name to keep historical results separate. Reserve `legacy_name`
+for a rename of identical weights. Keep training checkpoints,
+personal saves and logs out of commits.
+
+Before submitting a change, run the tests and build the affected targets. Describe
+the behavior, platform and verification steps. For UI changes include a screenshot.
+Format runtime Lua with StyLua and Go with gofmt. Leave generated fixtures unchanged
+unless the reference data changes.
