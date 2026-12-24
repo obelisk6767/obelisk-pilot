@@ -36,8 +36,12 @@ retain verified packages. If a previous package has changed, rebuild that target
 or use a fresh output directory. Use `all` to build every package from one revision.
 
 Windows setup stores file hashes and ownership in a versioned receipt. During
-updates it records both old and new hashes so a retry can recognize either
-version. Only the embedded package and [pinned releases](installers/windows/releases.go)
+an update, it disables the verified manifest before changing dependencies and
+restores it last. Recovery checks the staged file's identity at its destination
+and verifies its hash. A failed rollback keeps the recovery record. The tests
+simulate interruptions, manual replacements and a locked file during rollback.
+
+Only the embedded package and [pinned releases](installers/windows/releases.go)
 can supply paths to remove. Keep the original inventory intact for early EXEs
 without receipts. Before retiring a shipped path, ensure it is covered by a
 pinned inventory and test the upgrade and direct uninstall with the new EXE.

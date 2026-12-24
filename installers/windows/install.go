@@ -156,23 +156,27 @@ func (s *installation) planInstall(game string, files map[string][]byte) ([]chan
 		return nil, fmt.Errorf("Check the existing loader at %s. Update Lovely separately before installing Pilot.", old)
 	}
 	next := inventory(files)
-	var changes, activate, retire []change
+	confirmed := map[string]string{}
+	var changes, retire []change
+	var active []byte
 	dll := filepath.Join(game, "winmm.dll")
 	current, err := regularFile(dll)
 	if err != nil {
 		return nil, err
 	}
 	if current == nil {
-		changes = append(changes, change{dll, nil, files["winmm.dll"]})
+		changes = append(changes, change{path: dll, after: files["winmm.dll"]})
 	} else if !bytes.Equal(current, files["winmm.dll"]) {
 		return nil, fmt.Errorf("A different loader is already installed at %s. Check its version before installing Pilot.", dll)
 	}
 	if current == nil || (s.previous.LoaderGame == game && hash(current) == s.previous.Files["winmm.dll"]) {
 		next.LoaderGame = game
 		next.Files["winmm.dll"] = hash(files["winmm.dll"])
+		if current != nil {
+			confirmed["winmm.dll"] = next.Files["winmm.dll"]
+		}
 	}
 
-	before := map[string]string{}
 	for _, name := range s.names {
 		target := files[name]
 		if target == nil && !s.previous.tracks(name) {
@@ -185,35 +189,38 @@ func (s *installation) planInstall(game string, files map[string][]byte) ([]chan
 		}
 		if data != nil {
 			digest := hash(data)
-			if target == nil {
-				if s.previous.matches(name, digest) {
-					retire = append(retire, change{path, data, nil})
-					before[name] = digest
+			owned := s.previous.matches(name, digest)
+			// Only v1 wrote replacements without a recovery record.
+			if s.previous.Format == receiptV1 && s.previous.tracks(name) && digest == next.Files[name] {
+				owned = true
+			}
+			if !owned {
+				if target == nil { // An edited obsolete file stays in place.
+					continue
 				}
-				continue
-			}
-			// v1 updated files before its receipt. Accept an interrupted
-			// replacement only for an already-owned path at the exact target.
-			if s.previous.tracks(name) && digest == next.Files[name] {
-				continue
-			}
-			if !s.previous.matches(name, digest) {
 				return nil, fmt.Errorf("Setup will not overwrite an edited or unmanaged file at %s. Move it outside Mods before trying again.", path)
 			}
-			before[name] = digest
+			confirmed[name] = digest
 		}
-		if target != nil {
-			c := change{path, data, target}
-			if name == manifest {
-				activate = append(activate, c)
-			} else {
-				changes = append(changes, c)
-			}
+		switch {
+		case name == manifest:
+			active = data
+		case target == nil && data != nil:
+			retire = append(retire, change{path: path, before: data})
+		case target != nil && !same(data, target):
+			changes = append(changes, change{path: path, before: data, after: target})
 		}
 	}
-	// Publish bootstrap and its dependencies before enabling the new manifest.
-	changes = append(changes, activate...)
 	changes = append(changes, retire...)
+	// Suspend the verified old patch before changing any dependency. Even
+	// an unchanged manifest must stay inactive until the last payload write.
+	if len(changes) != 0 || !same(active, files[manifest]) {
+		path := s.path(manifest)
+		if active != nil {
+			changes = append([]change{{path: path, before: active}}, changes...)
+		}
+		changes = append(changes, change{path: path, after: files[manifest]})
+	}
 	for dir := range s.needed {
 		exists, err := directory(s.path(dir))
 		if err != nil {
@@ -223,7 +230,7 @@ func (s *installation) planInstall(game string, files map[string][]byte) ([]chan
 			next.Created[dir] = true
 		}
 	}
-	return s.withReceipt(changes, next, before, current == nil)
+	return s.withReceipt(changes, next, confirmed)
 }
 
 func install(root, game string, files map[string][]byte) (string, error) {
@@ -304,8 +311,20 @@ func uninstall(root, game string, files map[string][]byte, removeLoader bool) (s
 	if !s.installed() {
 		return noInstallation, nil
 	}
-	if err := s.checkManifestDirectory(); err != nil {
+	changes, message, err := s.planRemoval(game, files, removeLoader)
+	if err != nil {
 		return "", err
+	}
+	if err := apply(changes); err != nil {
+		return "", err
+	}
+	s.removeEmptyDirs(nil)
+	return message, nil
+}
+
+func (s *installation) planRemoval(game string, files map[string][]byte, removeLoader bool) ([]change, string, error) {
+	if err := s.checkManifestDirectory(); err != nil {
+		return nil, "", err
 	}
 	var changes []change
 	kept := 0
@@ -316,7 +335,7 @@ func uninstall(root, game string, files map[string][]byte, removeLoader bool) (s
 		path := s.path(name)
 		data, err := regularFile(path)
 		if err != nil {
-			return "", err
+			return nil, "", err
 		}
 		if data == nil {
 			continue
@@ -324,16 +343,24 @@ func uninstall(root, game string, files map[string][]byte, removeLoader bool) (s
 		digest := hash(data)
 		if !s.previous.matches(name, digest) {
 			if name == manifest {
-				return "", fmt.Errorf("The edited manifest at %s still loads Pilot. Move it outside Mods before uninstalling. No files changed.", path)
+				return nil, "", fmt.Errorf("The edited manifest at %s still loads Pilot. Move it outside Mods before uninstalling. No files changed.", path)
 			}
 			kept++
 			continue
 		}
 		if name == manifest {
 			// Disable the patch before removing any of its dependencies.
-			changes = append([]change{{path, data, nil}}, changes...)
+			changes = append([]change{{path: path, before: data}}, changes...)
 		} else {
-			changes = append(changes, change{path, data, nil})
+			changes = append(changes, change{path: path, before: data})
+		}
+	}
+	if len(changes) > 0 && !s.previous.tracks(manifest) {
+		// A manual install may have appeared after setup was interrupted.
+		if b, err := regularFile(s.path(manifest)); err != nil {
+			return nil, "", err
+		} else if b != nil {
+			return nil, "", fmt.Errorf("An unmanaged manifest at %s may use these files. Move it outside Mods before uninstalling.", s.path(manifest))
 		}
 	}
 	loader := "Lovely was left in place."
@@ -343,20 +370,17 @@ func uninstall(root, game string, files map[string][]byte, removeLoader bool) (s
 		dll := filepath.Join(game, "winmm.dll")
 		if current, err := regularFile(dll); err == nil && bytes.Equal(current, files["winmm.dll"]) &&
 			hash(current) == s.previous.Files["winmm.dll"] {
-			changes = append(changes, change{dll, current, nil})
+			changes = append(changes, change{path: dll, before: current})
 			loader = "Removed the copy of Lovely installed by this setup."
 		}
 	}
-	if s.raw != nil {
-		changes = append(changes, change{s.receiptPath(), s.raw, nil})
+	changes, err := s.withRemovalReceipt(changes)
+	if err != nil {
+		return nil, "", err
 	}
-	if err := apply(changes); err != nil {
-		return "", err
-	}
-	s.removeEmptyDirs(nil)
 	message := "Obelisk Pilot removed."
 	if kept > 0 {
 		message = fmt.Sprintf("Removed unchanged Pilot files. Kept %d edited file(s) in %s.", kept, s.path("Pilot"))
 	}
-	return message + "\n\n" + loader + "\nSaves, settings and results were preserved.", nil
+	return changes, message + "\n\n" + loader + "\nSaves, settings and results were preserved.", nil
 }

@@ -19,6 +19,8 @@ func setup(root string, files map[string][]byte, remove bool, ask func(string, u
 		prompt := "Obelisk Pilot is already installed."
 		if s.legacy {
 			prompt = "These files match an older Windows installer. Choose Cancel if you installed Pilot another way."
+		} else if s.previous.Format == removingFormat {
+			prompt = "Uninstall was interrupted. Choose No to finish removal or Yes to reinstall."
 		} else if s.previous.Format == pendingFormat {
 			prompt = "Setup was interrupted. Choose Yes to resume."
 		}

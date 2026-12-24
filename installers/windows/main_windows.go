@@ -174,3 +174,13 @@ func publishNew(source, target string) error {
 	}
 	return nil
 }
+
+// Both publication paths move a closed staging file within its own volume.
+func fileID(f *os.File) (string, error) {
+	var info syscall.ByHandleFileInformation
+	if err := syscall.GetFileInformationByHandle(syscall.Handle(f.Fd()), &info); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x-%x-%x-%x-%x", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow,
+		info.CreationTime.HighDateTime, info.CreationTime.LowDateTime), nil
+}

@@ -411,9 +411,9 @@ func TestRollback(t *testing.T) {
 	put(t, existing, []byte("old"))
 	put(t, conflict, []byte("other"))
 	err := apply([]change{
-		{existing, []byte("old"), []byte("new")},
-		{created, nil, []byte("new")},
-		{conflict, nil, []byte("new")},
+		{path: existing, before: []byte("old"), after: []byte("new")},
+		{path: created, after: []byte("new")},
+		{path: conflict, after: []byte("new")},
 	})
 	if err == nil {
 		t.Fatal("expected a conflict")
