@@ -39,9 +39,10 @@ Pilot also points out blind skips, shop purchases, sales and card swaps.
 
 ## Install
 
-Close the Steam edition of Balatro. Choose one package from a successful
-**Actions → Build** run or [build it locally](#build-from-source).
-Keep only one copy of Pilot active.
+Open [GitHub Releases](https://github.com/obelisk6767/obelisk-pilot/releases)
+and choose the r2modman ZIP or macOS DMG under **Assets**. For development
+builds, use a successful **Actions → Build** run or [build locally](#build-from-source).
+Close the Steam edition of Balatro before installing. Keep only one copy of Pilot active.
 
 ### Windows with r2modman
 

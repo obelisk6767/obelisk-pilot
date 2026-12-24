@@ -46,11 +46,24 @@ save. The launcher writes the latest failure report to
 
 ## Releases
 
-[GitHub Actions](.github/workflows/build.yml) tests both targets on pull requests,
-pushes to `main`, version tags and manual runs. Successful non-PR jobs upload
-the ZIP and DMG. Set `[manifest].version` in [lovely.toml](Pilot/lovely.toml)
-to `MAJOR.MINOR.PATCH` for both packages. Tag the commit with the same version
-prefixed by `v`, such as `v1.0.0`. A mismatched tag stops packaging.
+[GitHub Actions](.github/workflows/build.yml) tests and builds both packages on
+pull requests, pushes to `main`, version tags and manual runs. Pushes and manual
+runs also upload the packages as workflow artifacts.
+
+**Pushing a new version tag publishes a public GitHub Release.** Set
+`[manifest].version` in [lovely.toml](Pilot/lovely.toml) to `MAJOR.MINOR.PATCH`.
+Push the tested commit to `main`, then tag that commit with the matching version.
+For example, with version `1.0.0` at `HEAD`, run
+
+```sh
+git tag -a v1.0.0 -m "Obelisk Pilot 1.0.0"
+git push origin refs/tags/v1.0.0
+```
+
+Both builds must pass and the tag must still point to the tested commit.
+The release job publishes `Obelisk-Pilot-r2modman.zip`, `Obelisk-Pilot-macOS.dmg`
+and a combined `SHA256SUMS`. Only this job has write access through the built-in
+`GITHUB_TOKEN`. No separate publishing token is needed.
 
 Both READMEs use the captures in [docs](docs). GitHub resolves relative paths.
 The [Thunderstore listing](packaging/r2modman/README.md) uses [public HTTPS links](https://wiki.thunderstore.io/mods/markdown-guide#images)
