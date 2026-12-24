@@ -55,11 +55,19 @@ To uninstall, remove Pilot from the profile. Keep Lovely if other mods use it.
 
 ### macOS on Apple Silicon or Intel
 
-1. Open `Obelisk-Pilot-macOS.dmg` and drag **Obelisk Pilot** to **Applications**.
-2. Start Steam, then open **Obelisk Pilot**. Select `Balatro.app` if prompted.
+1. Download `Obelisk-Pilot-macOS.dmg` and `SHA256SUMS` from the same release.
+   In Terminal, run `shasum -a 256 ~/Downloads/Obelisk-Pilot-macOS.dmg`.
+   Compare the result with the DMG entry in `SHA256SUMS`. Stop if they differ.
+2. Open the DMG and drag **Obelisk Pilot** to **Applications**.
+3. Start Steam, then open **Obelisk Pilot**. Select `Balatro.app` if prompted.
+
+**First launch** — Pilot is ad hoc signed and has no Apple notarization.
+If macOS cannot verify the developer, check the download source and checksum
+before following [Apple's guidance](https://support.apple.com/en-us/102445)
+under **System Settings → Privacy & Security**. Stop if macOS reports malware or damage.
 
 The app bundles [Lovely 0.10.0](https://github.com/ethangreen-dev/lovely-injector/releases/tag/v0.10.0)
-and uses a temporary mod directory. It is ad hoc signed and has no Apple notarization.
+and uses a temporary mod directory.
 Launch Balatro directly from Steam to bypass Pilot. Replace the app to upgrade
 or move it to Trash to uninstall.
 
