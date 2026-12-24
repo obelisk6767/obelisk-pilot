@@ -1,5 +1,5 @@
 -- An action belongs to the model only while the validated plan is executing.
-local records, calls = ...
+local records, calls, use_blocked = ...
 local S = {}
 local serial, executing = 0, false
 local pending = {}
@@ -212,8 +212,10 @@ local function observe(name)
             return result
         end
         local event, second, third = ...
-        -- Pack and boss tags trigger after the skip callback has returned.
         local card = name == 'use_card' and event and event.config and event.config.ref_table
+        -- Let the game warn and restore the button without recording a move.
+        if card and use_blocked(card) then return fn(...) end
+        -- Pack and boss tags trigger after the skip callback has returned.
         local automatic = (name == 'discard_cards_from_highlighted' and second)
             or (name == 'use_card' and (second or third or (card and card.from_tag)))
             or (name == 'reroll_boss' and G.from_boss_tag)

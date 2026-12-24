@@ -153,6 +153,10 @@ function A.space(c)
     end
     return not area or #area.cards < area.config.card_limit + (c.edition and c.edition.negative and 1 or 0)
 end
+-- Mirror Card:check_use without triggering its no-space warning during a preview.
+function A.use_blocked(c)
+    return c.ability and c.ability.name == 'Ankh' and #G.jokers.cards >= G.jokers.config.card_limit
+end
 local function targets(c, s)
     if not c.ability.consumeable then return end
     local lo, hi = A.targets(c)
@@ -169,8 +173,7 @@ local function targets(c, s)
         hi = math.min(count, hi)
         if s.forced > 0 and hi == 1 then return { fixed = s.forced } end
     else
-        if key(c) == 'c_ankh' and #s.jokers >= G.jokers.config.card_limit then return end
-        if not c:can_use_consumeable() then return end
+        if A.use_blocked(c) or not c:can_use_consumeable() then return end
     end
     return { lo = lo, hi = hi, mask = mask }
 end

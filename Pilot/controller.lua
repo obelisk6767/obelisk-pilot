@@ -4,7 +4,7 @@ local execute = modules('game/execute')
 local scores = modules('game/history')
 local restart = modules('game/restart')
 local C = { config = config, serial = 0, time = 0, mode = 'Hint', delay = 0.65, count = 0 }
-C.stats = modules('game/stats', modules('game/records', profiles), execute.calls)
+C.stats = modules('game/stats', modules('game/records', profiles), execute.calls, actions.use_blocked)
 local function reset_history(game)
     C.history = { free = 0, hand = {}, jokers = {}, last = scores.restore(game, read) }
 end

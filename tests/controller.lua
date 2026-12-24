@@ -3,13 +3,19 @@ local function source(name, ...) return assert(loadfile('Pilot/' .. name .. '.lu
 local active, focused = true, true
 local card = {}
 local exec_count = 0
+local actions = source('game/actions')
 local fake = {
     ['game/restart'] = source('game/restart'),
     ['game/history'] = source('game/history'),
     ['game/records'] = source('game/records'),
-    ['game/stats'] = source('game/stats', source('game/records'), source('game/execute').calls),
+    ['game/stats'] = source(
+        'game/stats',
+        source('game/records'),
+        source('game/execute').calls,
+        actions.use_blocked
+    ),
     ['game/actions'] = {
-        watch_purchases = source('game/actions').watch_purchases,
+        watch_purchases = actions.watch_purchases,
         ready = function() return active end,
         capture = function()
             if not active then return end

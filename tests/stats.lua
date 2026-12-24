@@ -26,6 +26,7 @@ local function copy(t)
     return c
 end
 local calls = dofile('Pilot/game/execute.lua').calls
+local actions = dofile('Pilot/game/actions.lua')
 local S
 local function boot(profile)
     G = {
@@ -63,7 +64,7 @@ local function boot(profile)
     end
     local profiles = dofile('Pilot/models/profiles.lua')
     local records = assert(loadfile('Pilot/game/records.lua'))(profiles)
-    S = assert(loadfile('Pilot/game/stats.lua'))(records, calls)
+    S = assert(loadfile('Pilot/game/stats.lua'))(records, calls, actions.use_blocked)
     S.install()
 end
 local function move(name) assert(S.execute(name or 'Alpha', G.FUNCS.select_blind)) end
@@ -281,6 +282,21 @@ G.FUNCS.use_card({ config = { ref_table = {} } })
 finish(true)
 assert(G.GAME.pilot_run.state == 'manual')
 counts(2, 0, 1)
+
+-- Ankh's Use button stays enabled at capacity. The game warns and permits a retry.
+boot(6)
+G:start_run({})
+move()
+G.jokers = { cards = { {}, {}, {}, {}, {} }, config = { card_limit = 5 } }
+local ankh = { ability = { name = 'Ankh' }, config = { center = { key = 'c_ankh' } } }
+local button = { config = { ref_table = ankh } }
+assert(G.FUNCS.use_card(button)) -- Still dispatch the native callback.
+assert(G.GAME.pilot_run.state == 'active' and not files['6/pilot-results.tsv'])
+table.remove(G.jokers.cards)
+assert(G.FUNCS.use_card(button))
+assert(G.GAME.pilot_run.state == 'manual')
+finish(true)
+counts(0, 0, 0)
 print(
     'Stats passed for wins, final boss losses, endless, resumes, duplicate saves, manual and mixed play, profiles and groups.'
 )
