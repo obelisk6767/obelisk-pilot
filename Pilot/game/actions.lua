@@ -232,7 +232,15 @@ function A.capture(history)
             s.kind = b and b.config.center.kind
         end
         if not s.kind or not G.booster_pack or #s.pack == 0 or (g.pack_choices or 0) <= 0 then return end
-        if (s.kind == 'Spectral' or s.kind == 'Arcana') and #s.hand == 0 and #cards(G.deck) > 0 then return end
+        -- At zero hand size the game deals nothing and enables Skip immediately.
+        if
+            (s.kind == 'Spectral' or s.kind == 'Arcana')
+            and #s.hand == 0
+            and G.hand.config.card_limit > 0
+            and #cards(G.deck) > 0
+        then
+            return
+        end
         s.phase = 'pack'
     end
     if s.phase ~= 'shop' and not (s.phase == 'pack' and G.shop) then
@@ -264,11 +272,11 @@ function A.capture(history)
         s.actions[#s.actions + 1] = a
         return a
     end
-    local money = g.dollars - (g.bankrupt_at or 0)
+    local money = (g.dollars or 0) - (g.bankrupt_at or 0)
     local function affordable(c) return cost(c) <= 0 or cost(c) <= money end
     if s.phase == 'blind' then
         local button = ui(s.box, 'select_blind_button')
-        if not button or button.config.button ~= 'select_blind' then return end
+        if not button or button.disable_button or button.config.button ~= 'select_blind' then return end
         add('select', button)
         if s.slot ~= 'Boss' and ui(s.box, 'tag_container') then
             add('skip_blind', find(s.box.UIRoot, 'skip_blind') or ui(s.box, 'tag_container'))
@@ -321,6 +329,7 @@ function A.capture(history)
             end
         end
         local skip = find(G.booster_pack.UIRoot, 'skip_booster')
+        if skip and skip.disable_button then return end
         if skip then add('skip_pack', skip) end
     end
     for i, c in ipairs(s.cons) do

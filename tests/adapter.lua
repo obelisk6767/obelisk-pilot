@@ -357,6 +357,56 @@ G.I.UIBOX = { current, previous }
 assert(A.capture(history).actions[1].button == button)
 button.config.button = nil
 assert(not A.capture(history))
+
+-- The old buttons can still receive a click before the game removes the panel.
+local function press_once(s, index, sibling)
+    local a = s.actions[index]
+    local presses, accept = 0, false
+    local function press()
+        if not accept then return false end
+        presses = presses + 1
+    end
+    G.FUNCS = { [exec.calls[a.name]] = press }
+    local move = assert(plan(s, index))
+    assert(not exec.execute(s, move) and not a.button.disable_button)
+    accept = true
+    assert(exec.execute(s, move) and a.button.disable_button)
+    if not a.button.disable_button then press() end
+    assert(not exec.execute(s, move) and presses == 1)
+    if sibling then assert(sibling.disable_button) end
+end
+local function once(name) return { config = { button = name, one_press = true, ref_table = { key = 'bl_small' } } } end
+G.STATE = G.STATES.BLIND_SELECT
+game.round_resets.blind_states.Small = 'Select'
+for i = 1, 2 do
+    local select, skip = once('select_blind'), once('skip_blind')
+    G.blind_select_opts.small = {
+        UIRoot = skip,
+        get_UIE_by_ID = function(_, id) return id == 'select_blind_button' and select or skip end,
+    }
+    local s = assert(A.capture(history))
+    press_once(s, i, s.actions[3 - i].button)
+    assert(not A.capture(history))
+end
+
+-- A positive hand limit means the deal is still pending. With no hand slots,
+-- the game lets the player skip an unusable pack even with cards in the deck.
+G.STATES.TAROT_PACK, G.STATES.SPECTRAL_PACK = 10, 11
+G.hand.cards = {}
+game.pack_choices = 1
+G.pack_cards = { cards = { tarot } }
+for _, pack in ipairs({ G.STATES.TAROT_PACK, G.STATES.SPECTRAL_PACK }) do
+    G.STATE = pack
+    G.booster_pack = { UIRoot = once('skip_booster') }
+    G.hand.config.card_limit = 1
+    assert(not A.capture(history))
+    G.hand.config.card_limit = 0
+    local s = assert(A.capture(history))
+    assert(#s.actions == 1 and s.actions[1].name == 'skip_pack')
+    assert(adapter.encode(s))
+    press_once(s, 1)
+    assert(not A.capture(history))
+end
 print(
     'Encoder matched 2 Rust observations. Visibility, legality, swaps, pause, limits and cash-out checks passed.'
 )

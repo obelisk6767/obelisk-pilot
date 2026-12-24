@@ -1,5 +1,6 @@
 -- Validate the result again against the current snapshot before any mutation.
 local E = {}
+local alternatives = { select = 'skip_blind', skip_blind = 'select', play = 'discard', discard = 'play' }
 E.calls = {
     play = 'play_cards_from_highlighted',
     discard = 'discard_cards_from_highlighted',
@@ -75,7 +76,8 @@ function E.execute(s, plan)
         return true
     end
     local callback = G.FUNCS[E.calls[a.name]]
-    if not callback then return false end
+    local button = a.button
+    if not callback or button and button.disable_button then return false end
     local old = { unpack(G.hand.highlighted) }
     if #plan.picks > 0 and not highlight(plan.picks) then
         highlight(old)
@@ -111,7 +113,22 @@ function E.execute(s, plan)
     elseif a.name == 'cash' then
         e = a.button
     end
-    if callback(e) == false then return reject() end
+    -- Direct callbacks bypass UIElement:click. Match its one-press behavior
+    -- while the game animates the old controls out of view.
+    local once = button and button.config.one_press
+    if once then button.disable_button = true end
+    if callback(e) == false then
+        if once then button.disable_button = nil end
+        return reject()
+    end
+    local other = alternatives[a.name]
+    if other then
+        for _, choice in ipairs(s.actions or {}) do
+            if choice.name == other and choice.button and choice.button.config.one_press then
+                choice.button.disable_button = true
+            end
+        end
+    end
     return true
 end
 return E
