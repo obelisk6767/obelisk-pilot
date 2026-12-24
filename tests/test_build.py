@@ -1,5 +1,7 @@
 """Regression checks for untrusted input and private files in local workspaces."""
 
+import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +12,43 @@ from tools import build
 
 
 class PackageTests(unittest.TestCase):
+    @patch("builtins.print")
+    def test_store_archives(self, _print):
+        files = build.mod_files()
+        manifest = files["Pilot/lovely.toml"]
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp)
+            with patch.object(sys, "argv", ["build.py", "stores", "--output", temp]):
+                with patch.object(
+                    build, "download", side_effect=AssertionError("Expected offline build")
+                ):
+                    build.main()
+            nexus = output / build.NEXUS_ZIP
+            thunderstore = output / build.THUNDERSTORE_ZIP
+            self.assertEqual(
+                (output / "SHA256SUMS").read_text().splitlines(),
+                [f"{build.digest(p.read_bytes())}  {p.name}" for p in (nexus, thunderstore)],
+            )
+            with ZipFile(nexus) as package:
+                self.assertTrue(package.getinfo("Pilot/lovely/").is_dir())
+                runtime = {p.filename: package.read(p) for p in package.infolist() if not p.is_dir()}
+                self.assertNotIn("Pilot/lovely.toml", runtime)
+                runtime["Pilot/lovely.toml"] = runtime.pop("Pilot/lovely/obelisk-pilot.toml")
+                self.assertEqual(runtime, files)
+            with ZipFile(thunderstore) as package:
+                runtime = {name: package.read(name) for name in package.namelist()}
+                info = json.loads(runtime.pop("manifest.json"))
+                self.assertEqual(info["name"], "Obelisk_Pilot")
+                self.assertEqual(info["version_number"], build.release_version(manifest))
+                self.assertEqual(info["dependencies"], [f"Thunderstore-lovely-{build.LOVELY_VERSION}"])
+                self.assertIn("website_url", info)
+                self.assertTrue(0 < len(info["description"]) <= 250)
+                self.assertTrue(runtime.pop("README.md").decode("utf-8").startswith("# Obelisk Pilot"))
+                icon = runtime.pop("icon.png")
+                self.assertEqual(icon[:8], b"\x89PNG\r\n\x1a\n")
+                self.assertEqual(icon[16:24], b"\x00\x00\x01\x00" * 2)
+                self.assertEqual({f"Pilot/{k}": v for k, v in runtime.items()}, files)
+
     def test_release_version(self):
         manifest = b'[manifest]\nversion = "2.10.3"\n[[patches]]\nversion = "9.9.9"\n'
         for ref in ("", "refs/heads/main", "refs/pull/5/merge", "refs/tags/v2.10.3"):

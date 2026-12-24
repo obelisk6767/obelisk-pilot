@@ -42,15 +42,34 @@ pushes to `main`, version tags (`v*`) and manual runs. Successful non-PR jobs
 upload artifacts. The workflow has read-only repository permissions.
 
 For a release, set `version` under `[manifest]` in [lovely.toml](Pilot/lovely.toml)
-to `MAJOR.MINOR.PATCH`. The builder uses that value for the Windows installer title
-and both macOS bundle versions. Tag the same commit with a `v` prefix, such as
+to `MAJOR.MINOR.PATCH`. The builder uses that value for the Windows installer title,
+both macOS bundle versions and Thunderstore metadata. Tag the same commit with a `v` prefix, such as
 `v1.0.0`. A mismatched tag stops packaging. The model name is independent of the
 mod version.
 
+### Store packages
+
+Run `python3 tools/build.py stores` for both ZIPs, or use `nexus` or `thunderstore`
+for one. Each ZIP is a separate upload. Actions builds and checks the archives
+without publishing to either site.
+
+- **Nexus Mods** — Keep the `Pilot/` wrapper. The builder moves the patch into
+  `Pilot/lovely/` for [Vortex](https://www.nexusmods.com/site/mods/1315).
+  List Lovely as a requirement and disclose the use of generative AI for code
+  and documentation under the [submission guidelines](https://help.nexusmods.com/article/28-file-submission-guidelines).
+- **Thunderstore** — Keep the runtime at the archive root. The manager creates the
+  install folder. Edit the [store README](installers/thunderstore/README.md) and
+  [256 × 256 icon](installers/thunderstore/icon.png) here. The builder generates
+  [manifest.json](https://wiki.thunderstore.io/mods/creating-a-package#manifest)
+  with the same Lovely version as the native installers. Check that the matching
+  [Lovely package](https://thunderstore.io/c/balatro/p/Thunderstore/lovely/) exists
+  before updating it.
+
 ## Runtime map
 
-- [Bootstrap](Pilot/bootstrap.lua) installs the Lovely hooks. Keep the folder name
-  `Pilot` and the settings and save keys stable across upgrades.
+- [Bootstrap](Pilot/bootstrap.lua) installs the Lovely hooks and reads the path
+  supplied by the patch. Keep the manual install folder `Pilot` and the settings
+  and save keys stable across upgrades.
 - [Controller](Pilot/controller.lua) captures legal actions, sends observations to
   the [worker](Pilot/worker.lua) and revalidates the response before execution.
   Live game objects stay on the main thread.

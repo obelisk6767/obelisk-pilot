@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   test:
-    name: Test and package the mod
+    name: Test and package the mod for manual install, Nexus Mods and Thunderstore
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -26,6 +26,8 @@ jobs:
       - run: python3 tools/test.py
       - name: Check the release tag and package the mod
         run: python3 tools/build.py mod
+      - name: Build both store archives
+        run: python3 tools/build.py stores --output stores
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'
         with:
@@ -33,6 +35,20 @@ jobs:
           path: dist/
           if-no-files-found: error
           compression-level: 0
+      - name: Upload Nexus Mods ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
+        with:
+          path: stores/Obelisk-Pilot-Nexus.zip
+          archive: false
+          if-no-files-found: error
+      - name: Upload Thunderstore ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
+        with:
+          path: stores/Obelisk-Pilot-Thunderstore.zip
+          archive: false
+          if-no-files-found: error
 
   installer:
     name: Build ${{ matrix.platform }} installer

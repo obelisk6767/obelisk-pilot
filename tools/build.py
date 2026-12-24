@@ -1,7 +1,8 @@
-"""Build offline Obelisk Pilot installers from one verified set of mod files."""
+"""Build Obelisk Pilot installers and mod archives from one verified runtime."""
 
 import argparse
 import hashlib
+import json
 import os
 import plistlib
 import re
@@ -19,9 +20,12 @@ INSTALLERS = ROOT / "installers"
 CACHE = ROOT / ".build/cache"
 APP = "Obelisk Pilot"
 MOD_ZIP = "Obelisk-Pilot-Mod.zip"
+NEXUS_ZIP = "Obelisk-Pilot-Nexus.zip"
+THUNDERSTORE_ZIP = "Obelisk-Pilot-Thunderstore.zip"
 WINDOWS_EXE = "Obelisk-Pilot-Windows-x64.exe"
 MACOS_DMG = "Obelisk-Pilot-macOS.dmg"
-LOVELY = "https://github.com/ethangreen-dev/lovely-injector/releases/download/v0.10.0"
+LOVELY_VERSION = "0.10.0"
+LOVELY = f"https://github.com/ethangreen-dev/lovely-injector/releases/download/v{LOVELY_VERSION}"
 ARCHIVES = {
     "lovely-aarch64-apple-darwin.tar.gz": "77aeab72adb4e89a5ff6f4df17c4035236d047f46f7513092b042b1558302436",
     "lovely-x86_64-apple-darwin.tar.gz": "0c9e08cac8837b500290a4106221da364ce3610bc0d4a927ba02d6c48e84cf5a",
@@ -115,13 +119,45 @@ def archive(path, files):
         for name, data in sorted(files.items()):
             entry = ZipInfo(name)
             entry.create_system = 3
-            entry.external_attr = 0o100644 << 16
+            entry.external_attr = (0o40755 << 16 | 0x10) if entry.is_dir() else 0o100644 << 16
             out.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=6)
     with ZipFile(path) as result:
         if sorted(result.namelist()) != sorted(files) or any(
             result.read(name) != data for name, data in files.items()
         ):
             raise SystemExit(f"Archive validation failed: {path}")
+
+
+def nexus_files(files):
+    """Expose a folder recognized by Vortex and keep a single Lovely manifest."""
+    package = files.copy()
+    package["Pilot/lovely/"] = b""
+    package["Pilot/lovely/obelisk-pilot.toml"] = package.pop("Pilot/lovely.toml")
+    return package
+
+
+def thunderstore_files(files, version):
+    """r2modman creates the team-package directory itself."""
+    resources = INSTALLERS / "thunderstore"
+    icon = (resources / "icon.png").read_bytes()
+    if not icon.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", 256, 256)):
+        raise SystemExit("Thunderstore requires a 256 x 256 PNG icon.")
+    manifest = {
+        "name": APP.replace(" ", "_"),
+        "version_number": version,
+        "website_url": "",
+        "description": (
+            "An offline AI assistant for Balatro. Preview a move, play it with one key, "
+            "or let Obelisk 1.0 play the run on your CPU."
+        ),
+        "dependencies": [f"Thunderstore-lovely-{LOVELY_VERSION}"],
+    }
+    return {
+        **{name.removeprefix("Pilot/"): data for name, data in files.items()},
+        "icon.png": icon,
+        "manifest.json": (json.dumps(manifest, indent=2) + "\n").encode("utf-8"),
+        "README.md": (resources / "README.md").read_bytes(),
+    }
 
 
 def windows(files, work, version):
@@ -291,7 +327,7 @@ def publish(output, artifacts):
     hashes = {artifact.name: digest(artifact.read_bytes()) for artifact in artifacts}
     previous = manifest.read_text(encoding="ascii").splitlines() if manifest.is_file() else []
     # Only check known local names. Never follow a path supplied by a manifest.
-    for name in (MOD_ZIP, WINDOWS_EXE, MACOS_DMG, "obelisk-pilot.bundle"):
+    for name in (MOD_ZIP, NEXUS_ZIP, THUNDERSTORE_ZIP, WINDOWS_EXE, MACOS_DMG, "obelisk-pilot.bundle"):
         path = output / name
         if name in hashes or not path.is_file():
             continue
@@ -321,7 +357,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "target",
-        choices=["all", "windows", "macos", "mod", "run"],
+        choices=["all", "windows", "macos", "mod", "stores", "nexus", "thunderstore", "run"],
         nargs="?",
         default={"darwin": "macos", "win32": "windows"}.get(sys.platform, "mod"),
         help="Defaults to the native installer on macOS or Windows and the portable ZIP elsewhere.",
@@ -334,7 +370,7 @@ def main():
     if args.check and args.target != "run":
         parser.error("--check applies to the run target")
     if args.target in ("macos", "all", "run") and sys.platform != "darwin":
-        parser.error("macOS packaging needs a Mac. Use 'windows' or 'mod' on other hosts.")
+        parser.error("macOS packaging needs a Mac. Use 'windows', 'mod' or 'stores' on other hosts.")
 
     files = mod_files()
     version = release_version(files["Pilot/lovely.toml"], os.environ.get("GITHUB_REF", ""))
@@ -347,10 +383,18 @@ def main():
             return
 
         outputs = []
-        if args.target in ("all", "mod"):
-            portable = work / MOD_ZIP
-            archive(portable, files)
-            outputs.append(portable)
+
+        def package(name, contents):
+            path = work / name
+            archive(path, contents)
+            outputs.append(path)
+
+        if args.target in ("mod", "all"):
+            package(MOD_ZIP, files)
+        if args.target in ("nexus", "stores", "all"):
+            package(NEXUS_ZIP, nexus_files(files))
+        if args.target in ("thunderstore", "stores", "all"):
+            package(THUNDERSTORE_ZIP, thunderstore_files(files, version))
         if args.target in ("all", "windows"):
             outputs.append(windows(files, work, version))
         if args.target in ("all", "macos"):

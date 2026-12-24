@@ -26,18 +26,27 @@ Pilot also handles discards, blinds, shops, packs, consumables and card order.
 
 ## Install
 
-Use the desktop Steam edition of Balatro. Close the game before installing.
+Use the desktop Steam edition of Balatro. Close the game and choose one installation method.
 [Build from a checkout](#build-from-source) or download a platform artifact
-from a successful **Actions → Build** run on GitHub. Extract the artifact first.
+from a successful **Actions → Build** run on GitHub. Keep the Nexus Mods and
+Thunderstore ZIPs intact for mod managers. Extract the other Actions artifacts first.
 
 | Platform | Package | First launch |
 | --- | --- | --- |
 | Windows x64 | `Obelisk-Pilot-Windows-x64.exe` | Run the installer. Select `Balatro.exe` if prompted, then launch from Steam. |
 | macOS, Apple Silicon or Intel | `Obelisk-Pilot-macOS.dmg` | Drag **Obelisk Pilot** to **Applications**. Open Steam, then open **Obelisk Pilot**. Choose `Balatro.app` if prompted. |
+| Nexus Mods | `Obelisk-Pilot-Nexus.zip` | Manage Balatro with the [Vortex extension](https://www.nexusmods.com/site/mods/1315). Install the ZIP, enable Pilot and deploy. |
+| Thunderstore | `Obelisk-Pilot-Thunderstore.zip` | Use a Balatro profile in Thunderstore Mod Manager or r2modman. Enable Pilot and Lovely, then launch modded. |
 | Existing Lovely setup | `Obelisk-Pilot-Mod.zip` | Move any previous `Pilot` folder outside `Mods`. Extract the ZIP so the manifest is at `Mods/Pilot/lovely.toml`. |
 
 Both installers include [Lovely 0.10.0](https://github.com/ethangreen-dev/lovely-injector/releases/tag/v0.10.0).
 The EXE is unsigned. The Mac app is ad hoc signed and has no Apple notarization.
+
+The store ZIPs include the model and require Lovely in the active profile.
+For a manual Nexus install, extract into `Mods` so the patch is at
+`Mods/Pilot/lovely/obelisk-pilot.toml`. For a manual Thunderstore install,
+extract into a new `Mods/Pilot` folder so the patch is at `Mods/Pilot/lovely.toml`.
+Remove the previous copy before switching methods.
 
 ## Controls
 
@@ -106,6 +115,8 @@ cancel the restart without interrupting the retry.
   `~/Library/Logs/Obelisk Pilot/last-failure.log`. Review it for personal paths
   before sharing it.
 - **Portable** — Move `Mods/Pilot` outside the mod directory to remove it.
+- **Mod managers** — Disable or remove Pilot in the active profile. Deploy changes
+  in Vortex. Leave Lovely installed if another mod uses it.
 - **No panel** — Start a run, confirm the launch method and check for nested or
   duplicate Pilot folders. If a prediction fails, open Settings and retry in Hint.
 
@@ -114,14 +125,15 @@ cancel the restart without interrupting the retry.
 ## Build from source
 
 From a fresh checkout, run one command at the repository root. The builder uses
-Python 3.9+ and the standard library. It downloads the required Lovely archives
-once with curl and verifies their SHA-256 hashes.
+Python 3.9+ and the standard library. ZIP builds work offline. Native installer
+builds download Lovely once with curl and verify its SHA-256 hash.
 
 | Build | Command | Additional tools |
 | --- | --- | --- |
 | macOS DMG | `python3 tools/build.py macos` | A Mac with Apple Command Line Tools |
 | Windows EXE | `python tools/build.py windows` | Go 1.23+ on Windows, macOS or Linux |
 | Portable ZIP | `python3 tools/build.py mod` | None |
+| Nexus Mods and Thunderstore ZIPs | `python3 tools/build.py stores` | None |
 | All packages | `python3 tools/build.py all` | A Mac with both toolchains |
 
 Find the packages and `SHA256SUMS` in `dist/`. No Git LFS, training checkout or
