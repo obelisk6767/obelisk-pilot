@@ -11,76 +11,37 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test and package the mod for manual install, Nexus Mods and Thunderstore
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install LuaJIT
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends luajit
-      - run: python3 tools/test.py
-      - name: Check the release tag and package the mod
-        run: python3 tools/build.py mod
-      - name: Build both store archives
-        run: python3 tools/build.py stores --output stores
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'pull_request'
-        with:
-          name: Obelisk-Pilot-Mod
-          path: dist/
-          if-no-files-found: error
-          compression-level: 0
-      - name: Upload Nexus Mods ZIP
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'pull_request'
-        with:
-          path: stores/Obelisk-Pilot-Nexus.zip
-          archive: false
-          if-no-files-found: error
-      - name: Upload Thunderstore ZIP
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'pull_request'
-        with:
-          path: stores/Obelisk-Pilot-Thunderstore.zip
-          archive: false
-          if-no-files-found: error
-
-  installer:
-    name: Build ${{ matrix.platform }} installer
-    needs: test
+  package:
+    name: Test and build ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
-        platform: [macos, windows]
-    runs-on: ${{ matrix.platform }}-latest
+        include:
+          - target: r2modman
+            runner: ubuntu-latest
+            file: Obelisk-Pilot-r2modman.zip
+          - target: macos
+            runner: macos-latest
+            file: Obelisk-Pilot-macOS.dmg
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: runner.os == 'Windows'
-        with:
-          go-version: stable
-          cache: false
-      - name: Test the Windows installer and build the EXE
-        if: runner.os == 'Windows'
-        run: python tools/build.py windows
-      - name: Test both CPU paths and build the universal DMG
-        if: runner.os == 'macOS'
+      - name: Install LuaJIT on Linux
+        if: runner.os == 'Linux'
         run: |
-          brew install luajit
-          python3 tools/test.py
-          python3 tools/build.py macos
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends luajit
+      - name: Install LuaJIT on macOS
+        if: runner.os == 'macOS'
+        run: brew install luajit
+      - run: python3 tools/test.py
+      - run: python3 tools/build.py ${{ matrix.target }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'
         with:
-          name: Obelisk-Pilot-${{ matrix.platform }}
-          path: dist/
+          path: dist/${{ matrix.file }}
+          archive: false
           if-no-files-found: error
-          compression-level: 0

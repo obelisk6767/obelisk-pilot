@@ -1,4 +1,4 @@
-"""Build Obelisk Pilot installers and mod archives from one verified runtime."""
+"""Build the Obelisk Pilot r2modman ZIP and macOS disk image."""
 
 import argparse
 import hashlib
@@ -16,20 +16,16 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-INSTALLERS = ROOT / "installers"
+PACKAGING = ROOT / "packaging"
 CACHE = ROOT / ".build/cache"
 APP = "Obelisk Pilot"
-MOD_ZIP = "Obelisk-Pilot-Mod.zip"
-NEXUS_ZIP = "Obelisk-Pilot-Nexus.zip"
-THUNDERSTORE_ZIP = "Obelisk-Pilot-Thunderstore.zip"
-WINDOWS_EXE = "Obelisk-Pilot-Windows-x64.exe"
+R2MODMAN_ZIP = "Obelisk-Pilot-r2modman.zip"
 MACOS_DMG = "Obelisk-Pilot-macOS.dmg"
 LOVELY_VERSION = "0.10.0"
 LOVELY = f"https://github.com/ethangreen-dev/lovely-injector/releases/download/v{LOVELY_VERSION}"
 ARCHIVES = {
     "lovely-aarch64-apple-darwin.tar.gz": "77aeab72adb4e89a5ff6f4df17c4035236d047f46f7513092b042b1558302436",
     "lovely-x86_64-apple-darwin.tar.gz": "0c9e08cac8837b500290a4106221da364ce3610bc0d4a927ba02d6c48e84cf5a",
-    "lovely-x86_64-pc-windows-msvc.zip": "7f481f984ab8ee633c90ce18220c88a2da8f93ca86b6c3e3ff70a725c05807ab",
 }
 WEIGHTS = {
     "obelisk-1.0": "534ca7d32d9002cea51dc75c6c016234d0ef3b5abf05a2d0d910ac87e921366e",
@@ -131,7 +127,7 @@ def mod_files():
             raise SystemExit(f"Unexpected mod source path: {path}")
         if not path.is_file():
             raise SystemExit(f"Missing required file: {path}")
-        files[f"Pilot/{name}"] = verified(path, expected) if expected is not None else path.read_bytes()
+        files[name] = verified(path, expected) if expected is not None else path.read_bytes()
     return files
 
 
@@ -141,7 +137,7 @@ def archive(path, files):
         for name, data in sorted(files.items()):
             entry = ZipInfo(name)
             entry.create_system = 3
-            entry.external_attr = (0o40755 << 16 | 0x10) if entry.is_dir() else 0o100644 << 16
+            entry.external_attr = 0o100644 << 16
             out.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=6)
     with ZipFile(path) as result:
         if sorted(result.namelist()) != sorted(files) or any(
@@ -150,17 +146,9 @@ def archive(path, files):
             raise SystemExit(f"Archive validation failed: {path}")
 
 
-def nexus_files(files):
-    """Expose a folder recognized by Vortex and keep a single Lovely manifest."""
-    package = files.copy()
-    package["Pilot/lovely/"] = b""
-    package["Pilot/lovely/obelisk-pilot.toml"] = package.pop("Pilot/lovely.toml")
-    return package
-
-
-def thunderstore_files(files, version):
+def r2modman(files, work, version):
     """r2modman creates the team-package directory itself."""
-    resources = INSTALLERS / "thunderstore"
+    resources = PACKAGING / "r2modman"
     icon = (resources / "icon.png").read_bytes()
     if not icon.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", 256, 256)):
         raise SystemExit("Thunderstore requires a 256 x 256 PNG icon.")
@@ -174,62 +162,15 @@ def thunderstore_files(files, version):
         ),
         "dependencies": [f"Thunderstore-lovely-{LOVELY_VERSION}"],
     }
-    return {
-        **{name.removeprefix("Pilot/"): data for name, data in files.items()},
+    package = {
+        **files,
         "icon.png": icon,
         "manifest.json": (json.dumps(manifest, indent=2) + "\n").encode("utf-8"),
         "README.md": (resources / "README.md").read_bytes(),
     }
-
-
-def windows(files, work, version):
-    go = shutil.which("go")
-    if not go:
-        raise SystemExit("Install Go 1.23 or newer to build the Windows installer.")
-    goroot = Path(subprocess.check_output([go, "env", "GOROOT"], text=True).strip())
-    with ZipFile(download("lovely-x86_64-pc-windows-msvc.zip")) as loader:
-        dll = loader.read("winmm.dll")
-
-    source = work / "windows"
-    shutil.copytree(INSTALLERS / "windows", source)
-    payload = source / "payload.zip"
-    archive(
-        payload,
-        {
-            **files,
-            "winmm.dll": dll,
-            "Pilot/LICENSE-Lovely.md": (INSTALLERS / "LICENSE-Lovely.md").read_bytes(),
-            "Pilot/LICENSE-Go.txt": (goroot / "LICENSE").read_bytes(),
-        },
-    )
-    env = dict(
-        os.environ, GOTOOLCHAIN="local", GOPROXY="off", CGO_ENABLED="0", PILOT_TEST_PACKAGE=str(payload)
-    )
-
-    def run(*args):
-        subprocess.run([go, *args], cwd=source, env=env, check=True)
-
-    # Exercise upgrades and rollback using the exact payload before embedding it.
-    run("test", "-count=1", "./...")
-    env.update(GOOS="windows", GOARCH="amd64", GOAMD64="v1")
-    run("vet", "./...")
-    blob = payload.read_bytes()
-    exe = work / WINDOWS_EXE
-    title = f"{APP} {version}"
-    flags = f"-s -w -H=windowsgui -X main.digest={digest(blob)} -X 'main.setupTitle={title}'"
-    run("build", "-buildvcs=false", "-trimpath", "-ldflags", flags, "-o", exe, ".")
-    binary = exe.read_bytes()
-    pe = struct.unpack_from("<I", binary, 60)[0]
-    if (
-        binary[:2] != b"MZ"
-        or binary[pe : pe + 6] != b"PE\0\0\x64\x86"
-        or struct.unpack_from("<H", binary, pe + 24 + 68)[0] != 2
-        or blob not in binary
-        or digest(blob).encode("ascii") not in binary
-        or title.encode("ascii") not in binary
-    ):
-        raise SystemExit("Windows executable or embedded payload verification failed.")
-    return exe
+    path = work / R2MODMAN_ZIP
+    archive(path, package)
+    return path
 
 
 def mac_icon(work, destination):
@@ -255,10 +196,10 @@ def mac_app(files, work, version):
     for directory in (binary.parent, loader.parent, resources):
         directory.mkdir(parents=True)
     for name, data in files.items():
-        target = resources / name
+        target = resources / "Pilot" / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-    shutil.copyfile(INSTALLERS / "LICENSE-Lovely.md", resources / "LICENSE-Lovely.md")
+    shutil.copyfile(PACKAGING / "macos/LICENSE-Lovely.md", resources / "LICENSE-Lovely.md")
     mac_icon(work, resources / "Pilot.icns")
     (contents / "Info.plist").write_bytes(
         plistlib.dumps(
@@ -298,7 +239,7 @@ def mac_app(files, work, version):
             "-fobjc-arc",
             "-framework",
             "Cocoa",
-            INSTALLERS / "macos/main.m",
+            PACKAGING / "macos/main.m",
             "-o",
             binary,
         ],
@@ -349,7 +290,7 @@ def publish(output, artifacts):
     hashes = {artifact.name: digest(artifact.read_bytes()) for artifact in artifacts}
     previous = manifest.read_text(encoding="ascii").splitlines() if manifest.is_file() else []
     # Only check known local names. Never follow a path supplied by a manifest.
-    for name in (MOD_ZIP, NEXUS_ZIP, THUNDERSTORE_ZIP, WINDOWS_EXE, MACOS_DMG, "obelisk-pilot.bundle"):
+    for name in (R2MODMAN_ZIP, MACOS_DMG):
         path = output / name
         if name in hashes or not path.is_file():
             continue
@@ -379,10 +320,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "target",
-        choices=["all", "windows", "macos", "mod", "stores", "nexus", "thunderstore", "run"],
+        choices=["r2modman", "macos", "all", "run"],
         nargs="?",
-        default={"darwin": "macos", "win32": "windows"}.get(sys.platform, "mod"),
-        help="Defaults to the native installer on macOS or Windows and the portable ZIP elsewhere.",
+        default="macos" if sys.platform == "darwin" else "r2modman",
+        help="Defaults to macos on a Mac and r2modman elsewhere. Use run to play from a Mac checkout.",
     )
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument(
@@ -391,11 +332,11 @@ def main():
     args = parser.parse_args()
     if args.check and args.target != "run":
         parser.error("--check applies to the run target")
-    if args.target in ("macos", "all", "run") and sys.platform != "darwin":
-        parser.error("macOS packaging needs a Mac. Use 'windows', 'mod' or 'stores' on other hosts.")
+    if args.target != "r2modman" and sys.platform != "darwin":
+        parser.error("This target requires macOS. Use 'r2modman' to build the ZIP here.")
 
     files = mod_files()
-    version = release_version(files["Pilot/lovely.toml"], os.environ.get("GITHUB_REF", ""))
+    version = release_version(files["lovely.toml"], os.environ.get("GITHUB_REF", ""))
     print(f"Building {APP} {version}")
     with tempfile.TemporaryDirectory(prefix="obelisk-") as scratch:
         work = Path(scratch).resolve()
@@ -405,23 +346,10 @@ def main():
             return
 
         outputs = []
-
-        def package(name, contents):
-            path = work / name
-            archive(path, contents)
-            outputs.append(path)
-
-        if args.target in ("mod", "all"):
-            package(MOD_ZIP, files)
-        if args.target in ("nexus", "stores", "all"):
-            package(NEXUS_ZIP, nexus_files(files))
-        if args.target in ("thunderstore", "stores", "all"):
-            package(THUNDERSTORE_ZIP, thunderstore_files(files, version))
-        if args.target in ("all", "windows"):
-            outputs.append(windows(files, work, version))
-        if args.target in ("all", "macos"):
+        if args.target in ("r2modman", "all"):
+            outputs.append(r2modman(files, work, version))
+        if args.target in ("macos", "all"):
             outputs.append(macos(files, work, version))
-
         publish(args.output, outputs)
 
 

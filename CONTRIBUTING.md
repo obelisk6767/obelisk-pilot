@@ -8,7 +8,7 @@ to Balatro's bundled framework. Set `LUA_LIB` to override the shared library pat
 
 ```sh
 python3 tools/test.py
-python3 tools/build.py mod
+python3 tools/build.py r2modman
 ```
 
 The suite runs without a game window. It checks the action encoder, invalid and
@@ -17,76 +17,45 @@ Fault tests deliberately reject sparse target lists and non-finite model scores.
 For Obelisk 1.0, 64 decisions and target masks must agree with PyTorch. Three fixed positions
 also check 17 action probabilities. macOS runs both Accelerate and portable math.
 
-## Packages
+## Packaging
 
-See the [build targets](README.md#build-from-source) for commands and prerequisites.
-To change the output directory, pass `--output DIRECTORY`. Windows users can use
-`python` in place of `python3`.
+Use the [build commands](README.md#build-from-source) or pass `--output DIRECTORY`
+to choose a destination. Both packages use `RUNTIME_FILES` and the model hashes in
+[the builder](tools/build.py). Keep that list in sync with [Pilot](Pilot) so source
+archives build without Git and exclude local files.
 
-List each runtime file in `RUNTIME_FILES` in [the builder](tools/build.py).
-All packages use that list, including builds from a source archive without Git.
-The builder checks the model hashes and caches verified Lovely archives in
-`.build/cache/`. A warm cache supports offline builds. The Windows target runs the
-Go installer tests with the embedded payload in temporary game directories.
-They cover shared game folders, cancellation, manifest conflicts, file renames,
-rollback and recovery after each step of an interrupted install, upgrade or removal.
-The Mac target checks both architectures, the app signature and the disk image.
-It runs the signed launcher against a stub game in a temporary home to test path
-detection, cleanup and failure reports. Verify a build on macOS with
-`(cd dist && shasum -a 256 -c SHA256SUMS)`. Separate builds in the same directory
-retain verified packages. If a previous package has changed, rebuild that target
-or use a fresh output directory. Use `all` to build every package from one revision.
+- **r2modman** creates a mod directory in the active profile. Keep `lovely.toml`,
+  the model and the scripts at their original paths relative to `Pilot/` in the ZIP.
+  The builder adds a [README and icon](packaging/r2modman) and generates the
+  [Thunderstore manifest](https://wiki.thunderstore.io/mods/creating-a-package).
+  Check the [Lovely dependency](https://thunderstore.io/c/balatro/p/Thunderstore/lovely/)
+  when changing its version.
+- **macOS** bundles the same files under `Resources/Pilot/`. The builder caches
+  verified Lovely archives in `.build/cache/` for offline rebuilds. It checks both
+  architectures, the app signature and the disk image. A [stub game](tests/launcher.py)
+  tests the [launcher](packaging/macos/main.m) in a temporary home.
 
-Windows setup stores file hashes and ownership in a versioned receipt. During
-an update, it disables the verified manifest before changing dependencies and
-restores it last. Recovery checks the staged file's identity at its destination
-and verifies its hash. Before removing the manifest, setup records the identity
-and hash of each verified removal target, including Lovely if selected. Restoring
-a deleted file during rollback updates its identity before publication. A failed
-rollback keeps the recovery record.
-
-Only the embedded package and [pinned releases](installers/windows/releases.go)
-can supply paths to remove. Keep the original inventory intact for early EXEs
-without receipts. Before retiring a shipped path, ensure it is covered by a
-pinned inventory and test the upgrade and direct uninstall with the new EXE.
+Run `python3 tools/build.py all` on a Mac for a matched pair of packages.
+Verify with `(cd dist && shasum -a 256 -c SHA256SUMS)`. Building one target
+retains the other if its previous checksum matches.
 
 On macOS, `"./Play Pilot.command" --check` validates a local build and game path.
-Omit `--check` to play using your regular save. Set `BALATRO_APP` to the full
-path of `Balatro.app` to override detection.
+Set `BALATRO_APP` to override detection. Omit `--check` to play using your regular
+save. The launcher writes the latest failure report to
+`~/Library/Logs/Obelisk Pilot/last-failure.log`. Review personal paths before sharing.
 
-[GitHub Actions](.github/workflows/build.yml) tests pull requests and builds on
-pushes to `main`, version tags (`v*`) and manual runs. Successful non-PR jobs
-upload artifacts. The workflow has read-only repository permissions.
+## Releases
 
-For a release, set `version` under `[manifest]` in [lovely.toml](Pilot/lovely.toml)
-to `MAJOR.MINOR.PATCH`. The builder uses that value for the Windows installer title,
-both macOS bundle versions and Thunderstore metadata. Tag the same commit with a `v` prefix, such as
-`v1.0.0`. A mismatched tag stops packaging. The model name is independent of the
-mod version.
-
-### Store packages
-
-Run `python3 tools/build.py stores` for both ZIPs, or use `nexus` or `thunderstore`
-for one. Each ZIP is a separate upload. Actions builds and checks the archives
-without publishing to either site.
-
-- **Nexus Mods** — Keep the `Pilot/` wrapper. The builder moves the patch into
-  `Pilot/lovely/` for [Vortex](https://www.nexusmods.com/site/mods/1315).
-  List Lovely as a requirement and disclose the use of generative AI for code
-  and documentation under the [submission guidelines](https://help.nexusmods.com/article/28-file-submission-guidelines).
-- **Thunderstore** — Keep the runtime at the archive root. The manager creates the
-  install folder. Edit the [store README](installers/thunderstore/README.md) and
-  [256 × 256 icon](installers/thunderstore/icon.png) here. The builder generates
-  [manifest.json](https://wiki.thunderstore.io/mods/creating-a-package#manifest)
-  with the same Lovely version as the native installers. Check that the matching
-  [Lovely package](https://thunderstore.io/c/balatro/p/Thunderstore/lovely/) exists
-  before updating it.
+[GitHub Actions](.github/workflows/build.yml) tests both targets on pull requests,
+pushes to `main`, version tags and manual runs. Successful non-PR jobs upload
+the ZIP and DMG. Set `[manifest].version` in [lovely.toml](Pilot/lovely.toml)
+to `MAJOR.MINOR.PATCH` for both packages. Tag the commit with the same version
+prefixed by `v`, such as `v1.0.0`. A mismatched tag stops packaging.
 
 ## Runtime map
 
 - [Bootstrap](Pilot/bootstrap.lua) installs the Lovely hooks and reads the path
-  supplied by the patch. Keep the manual install folder `Pilot` and the settings
-  and save keys stable across upgrades.
+  supplied by the patch. Keep settings and save keys stable across upgrades.
 - [Controller](Pilot/controller.lua) captures legal actions, sends observations to
   the [worker](Pilot/worker.lua) and revalidates the response before execution.
   Live game objects stay on the main thread.
@@ -159,5 +128,5 @@ describe how to upgrade.
 
 Before submitting a change, run the tests and build the affected targets. Describe
 the behavior, platform and verification steps. For UI changes include a screenshot.
-Format runtime Lua with StyLua and Go with gofmt. Leave generated fixtures unchanged
-unless the reference data changes.
+Format runtime Lua with StyLua. Leave generated fixtures unchanged unless the
+reference data changes.

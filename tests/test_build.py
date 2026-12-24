@@ -13,33 +13,27 @@ from tools import build
 
 class PackageTests(unittest.TestCase):
     @patch("builtins.print")
-    def test_store_archives(self, _print):
+    @patch.object(sys, "platform", "win32")
+    def test_windows_defaults_to_offline_r2modman_zip(self, _print):
         files = build.mod_files()
-        manifest = files["Pilot/lovely.toml"]
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp)
-            with patch.object(sys, "argv", ["build.py", "stores", "--output", temp]):
+            with patch.object(sys, "argv", ["build.py", "--output", temp]):
                 with patch.object(
                     build, "download", side_effect=AssertionError("Expected offline build")
                 ):
                     build.main()
-            nexus = output / build.NEXUS_ZIP
-            thunderstore = output / build.THUNDERSTORE_ZIP
+            archive = output / build.R2MODMAN_ZIP
+            self.assertEqual(set(output.iterdir()), {archive, output / "SHA256SUMS"})
             self.assertEqual(
-                (output / "SHA256SUMS").read_text().splitlines(),
-                [f"{build.digest(p.read_bytes())}  {p.name}" for p in (nexus, thunderstore)],
+                (output / "SHA256SUMS").read_text(),
+                f"{build.digest(archive.read_bytes())}  {archive.name}\n",
             )
-            with ZipFile(nexus) as package:
-                self.assertTrue(package.getinfo("Pilot/lovely/").is_dir())
-                runtime = {p.filename: package.read(p) for p in package.infolist() if not p.is_dir()}
-                self.assertNotIn("Pilot/lovely.toml", runtime)
-                runtime["Pilot/lovely.toml"] = runtime.pop("Pilot/lovely/obelisk-pilot.toml")
-                self.assertEqual(runtime, files)
-            with ZipFile(thunderstore) as package:
+            with ZipFile(archive) as package:
                 runtime = {name: package.read(name) for name in package.namelist()}
                 info = json.loads(runtime.pop("manifest.json"))
                 self.assertEqual(info["name"], "Obelisk_Pilot")
-                self.assertEqual(info["version_number"], build.release_version(manifest))
+                self.assertEqual(info["version_number"], build.release_version(files["lovely.toml"]))
                 self.assertEqual(info["dependencies"], [f"Thunderstore-lovely-{build.LOVELY_VERSION}"])
                 self.assertIn("website_url", info)
                 self.assertTrue(0 < len(info["description"]) <= 250)
@@ -47,7 +41,7 @@ class PackageTests(unittest.TestCase):
                 icon = runtime.pop("icon.png")
                 self.assertEqual(icon[:8], b"\x89PNG\r\n\x1a\n")
                 self.assertEqual(icon[16:24], b"\x00\x00\x01\x00" * 2)
-                self.assertEqual({f"Pilot/{k}": v for k, v in runtime.items()}, files)
+                self.assertEqual(runtime, files)
 
     def test_release_version(self):
         manifest = b'[manifest]\nversion = "2.10.3"\n[[patches]]\nversion = "9.9.9"\n'
@@ -66,33 +60,33 @@ class PackageTests(unittest.TestCase):
             root = Path(temp)
             output = root / "packages"
             manifest = output / "SHA256SUMS"
-            mod, exe = root / build.MOD_ZIP, root / build.WINDOWS_EXE
-            mod.write_bytes(b"first")
-            exe.write_bytes(b"installer")
-            build.publish(output, [mod])
+            manager, dmg = root / build.R2MODMAN_ZIP, root / build.MACOS_DMG
+            manager.write_bytes(b"first")
+            dmg.write_bytes(b"disk image")
+            build.publish(output, [manager])
             (output / "private.log").write_bytes(b"local only")
-            build.publish(output, [exe])
-            mod.write_bytes(b"second")
-            build.publish(output, [mod])
+            build.publish(output, [dmg])
+            manager.write_bytes(b"second")
+            build.publish(output, [manager])
             self.assertEqual(
                 manifest.read_text().splitlines(),
-                [f"{build.digest(p.read_bytes())}  {p.name}" for p in (mod, exe)],
+                [f"{build.digest(p.read_bytes())}  {p.name}" for p in (dmg, manager)],
             )
             previous = manifest.read_bytes()
-            (output / exe.name).write_bytes(b"modified")
-            mod.write_bytes(b"third")
+            (output / dmg.name).write_bytes(b"modified")
+            manager.write_bytes(b"third")
             with self.assertRaisesRegex(SystemExit, "Unverified package"):
-                build.publish(output, [mod])
+                build.publish(output, [manager])
             self.assertEqual(manifest.read_bytes(), previous)
-            self.assertEqual((output / mod.name).read_bytes(), b"second")
-            (output / exe.name).unlink()
-            build.publish(output, [mod])
-            self.assertEqual(manifest.read_text(), f"{build.digest(b'third')}  {mod.name}\n")
+            self.assertEqual((output / manager.name).read_bytes(), b"second")
+            (output / dmg.name).unlink()
+            build.publish(output, [manager])
+            self.assertEqual(manifest.read_text(), f"{build.digest(b'third')}  {manager.name}\n")
 
     def test_release_model(self):
         files = build.mod_files()
         models = [name for name in files if name.endswith(".bin")]
-        self.assertEqual(models, ["Pilot/weights/obelisk-1.0.bin"])
+        self.assertEqual(models, ["weights/obelisk-1.0.bin"])
         self.assertTrue(files[models[0]].startswith(b"PILOT1 320000 "))
 
     def test_bad_cache_fails_offline(self):
@@ -118,7 +112,7 @@ class PackageTests(unittest.TestCase):
                 path = pilot / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"required")
-                expected.add(f"Pilot/{name}")
+                expected.add(name)
             for folder in ("", "game", "models", "ui"):
                 (pilot / folder / "local-debug.lua").write_bytes(b"private")
             model = pilot / "weights/test.bin"
@@ -130,7 +124,7 @@ class PackageTests(unittest.TestCase):
                     build.mod_files()
                 model.write_bytes(b"model")
                 files = build.mod_files()
-            expected.add("Pilot/weights/test.bin")
+            expected.add("weights/test.bin")
             self.assertEqual(set(files), expected)
             first, second = root / "one.zip", root / "two.zip"
             build.archive(first, files)
@@ -138,7 +132,7 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(first.read_bytes(), second.read_bytes())
             with ZipFile(first) as archive:
                 self.assertEqual(set(archive.namelist()), expected)
-                self.assertEqual(archive.read("Pilot/weights/test.bin"), b"model")
+                self.assertEqual(archive.read("weights/test.bin"), b"model")
 
     def test_missing_runtime_fails_before_packaging(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(build, "ROOT", Path(temp)):

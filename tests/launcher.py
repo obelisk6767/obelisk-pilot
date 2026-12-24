@@ -18,6 +18,8 @@ def check_launcher(binary, version, home):
         """#!/bin/sh
 set -eu
 test -f "$LOVELY_MOD_DIR/Pilot/lovely.toml"
+test -f "$LOVELY_MOD_DIR/Pilot/bootstrap.lua"
+test -s "$LOVELY_MOD_DIR/Pilot/weights/obelisk-1.0.bin"
 printf '%s' "$LOVELY_MOD_DIR" > mods.txt
 if test "$STUB_EXIT" = 15; then
     kill -TERM "$$"
