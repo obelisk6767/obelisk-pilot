@@ -48,10 +48,12 @@ local function check(profile)
     -- The native path also uses portable math on non-Apple hosts.
     local paths = require('ffi').os == 'OSX' and { false, true } or { true }
     for _, portable in ipairs(paths) do
-        local predict = dofile('Pilot/' .. profile.engine .. '.lua')(
+        local predict, backend = dofile('Pilot/' .. profile.engine .. '.lua')(
             data,
             { step = profile.options.step, portable = portable }
         )
+        local expected_backend = portable and 'portable' or 'Accelerate'
+        assert(backend == expected_backend, 'Expected ' .. expected_backend .. ', got ' .. tostring(backend))
         local start = os.clock()
         local n = #cases
         for i = 1, n do
@@ -68,8 +70,8 @@ local function check(profile)
         end
         print(
             profile.name,
-            ('Portable=%s: %d/%d greedy decisions match, %.1f CPU ms/decision'):format(
-                tostring(portable),
+            ('%s: %d/%d greedy decisions match, %.1f CPU ms/decision'):format(
+                backend,
                 n,
                 n,
                 (os.clock() - start) * 1000 / n

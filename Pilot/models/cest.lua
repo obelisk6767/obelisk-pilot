@@ -122,8 +122,11 @@ end
 
 return function(bytes, options)
     local w, sh, d, heads, layers, step = load_tensors(bytes)
-    local ok, lib = pcall(accelerate)
-    local dsp = ok and lib and not (options and options.portable) and lib
+    local dsp
+    if not (options and options.portable) then
+        local ok, lib = pcall(accelerate)
+        if ok then dsp = lib end
+    end
     local transposed = {}
     if options and options.step then assert(options.step == step, 'Unexpected model update') end
     local id, cd = sh.table[2], sh['cond_deck.weight'][2]
@@ -303,9 +306,10 @@ return function(bytes, options)
         return picks
     end
     -- Offline checks can supply a table for the legal action scores.
-    return function(obs, logits)
+    local function predict(obs, logits)
         local h, slot = trunk(obs)
         local index, features = choose(obs, h, slot, logits)
         return { index = index, picks = decode(obs, h, slot, index, features) }
     end
+    return predict, dsp and 'Accelerate' or 'portable'
 end
