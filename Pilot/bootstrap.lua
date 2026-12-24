@@ -1,18 +1,23 @@
 -- Lovely appends this block once to the desktop game's main script.
 do
     local function install()
-        local dir = require('lovely').mod_dir .. '/Pilot/'
+        if _G.BalatroPilot then return end
+        -- Lovely resolves this at patch time, including manager-specific folder names.
+        local dir = [==[{{lovely:obelisk_pilot_dir}}]==]
+        if dir:sub(1, 2) == '{{' then dir = require('lovely').mod_dir .. '/Pilot' end
+        dir = dir:gsub('\\', '/')
+        local folder = dir:match('[^/]+$')
         local function read(name, optional)
-            local file = io.open(dir .. name, 'rb')
+            local file = io.open(dir .. '/' .. name, 'rb')
             if file then
                 local data = file:read('*a')
                 file:close()
                 return data
             end
             -- The virtual filesystem handles non-ASCII Windows profile names.
-            local data = love.filesystem.read('Mods/Pilot/' .. name)
+            local data = love.filesystem.read('Mods/' .. folder .. '/' .. name)
             if optional then return data end
-            return assert(data, 'Missing Pilot/' .. name)
+            return assert(data, 'Missing ' .. folder .. '/' .. name)
         end
         local function load_module(name, ...)
             return assert(loadstring(read(name .. '.lua'), '@Pilot/' .. name .. '.lua'))(...)

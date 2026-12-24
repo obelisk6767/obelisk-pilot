@@ -3,6 +3,10 @@ version = "1.0.0"
 dump_lua = false
 priority = 100
 
+# Package managers choose the mod directory name when deploying a profile.
+[vars]
+obelisk_pilot_dir = "{{lovely_hack:patch_dir}}"
+
 [[patches]]
 [patches.copy]
 target = "main.lua"
