@@ -68,6 +68,22 @@ Use a new model name to keep historical results separate. Reserve `legacy_name`
 for a rename of identical weights. Keep training checkpoints,
 personal saves and logs out of commits.
 
+## Submitting changes
+
+Keep each commit focused on one change. Write the subject in English using
+[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+Use a short imperative phrase without a final period. A scope is optional.
+
+```text
+feat: add a shortcut for the next move
+fix(stats): count a resumed run only once
+ci: verify the macOS launcher
+```
+
+When the reason for a change is unclear from the subject, leave a blank line and
+explain it in the body. Mark breaking changes with `!` before the colon and
+describe how to upgrade.
+
 Before submitting a change, run the tests and build the affected targets. Describe
 the behavior, platform and verification steps. For UI changes include a screenshot.
 Format runtime Lua with StyLua and Go with gofmt. Leave generated fixtures unchanged
