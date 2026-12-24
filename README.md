@@ -6,21 +6,36 @@
 
 <p align="center">
   An offline AI assistant for Balatro.<br>
-  Preview the next move, play it with one key, or let Pilot finish the run.
+  Preview a move in <strong>Hint</strong>, press <kbd>G</kbd> to play it, or switch to <strong>Auto</strong> with <kbd>F7</kbd>.
 </p>
 
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#controls">Controls</a> ·
-  <a href="#model">Model</a> ·
+  <a href="#model">Win rate</a> ·
   <a href="#build-from-source">Build</a>
 </p>
 
-![Pilot marks five cards for an ace-high straight and shows the G shortcut.](docs/hint.png)
+![In Auto, Pilot marks the ace through ten with blue arrows, plays the straight and scores 324 chips.](docs/auto.gif)
 
-Press **G** to play the straight marked in blue, or choose your own hand.
-Pilot also suggests discards, blinds, purchases, card order and consumable targets.
-**Obelisk 1.0** runs on your CPU without Python, an API key or Steamodded.
+*The blue arrows mark an ace-high straight. Auto scores **324 chips** against a
+target of **300**, clearing the Small Blind with three hands to spare.*
+
+**Obelisk 1.0** comes with Pilot and runs on your CPU. You can play offline
+without Python, an API key or Steamodded.
+
+## Reading a hint
+
+Pilot starts in **Hint** and waits for you. Press **G** to take just the marked
+action, or make your own move and Pilot will update its suggestion.
+
+| Buffoon Pack | Big Blind |
+| --- | --- |
+| [![Gold corners frame the Joker on the right in a two-card pack.](docs/pack.png)](docs/pack.png) | [![Red crosses mark both nines, the four and the three for discard.](docs/hint.png)](docs/hint.png) |
+| **Choose #2** · Gold corners frame the Joker on the right. | **Discard 4** · Keep both jacks and both tens. |
+
+Blue arrows mark cards to play. Gold stars mark targets for a consumable.
+Pilot also points out blind skips, shop purchases, sales and card swaps.
 
 ## Install
 
@@ -49,9 +64,6 @@ or move it to Trash to uninstall.
 
 ## Controls
 
-Pilot starts in **Hint**. Blue arrows mark plays, red crosses mark discards and
-gold stars mark targets. Corners frame buttons and shop items. Red corners mark a sale.
-
 | Key | Action |
 | --- | --- |
 | **G** | Execute the displayed move once, including its targets. |
@@ -72,13 +84,18 @@ Press **F7** during the three-second countdown to cancel a restart.
 
 ## Model
 
-Obelisk 1.0 uses the exponential moving average weights from training step 320,000.
-It chooses the highest-scoring legal action and its targets. Pilot works best with
-vanilla Balatro and skips unsupported positions, including hands larger than 16 cards.
+The [Obelisk 1.0 benchmark](CONTRIBUTING.md#obelisk-10-evaluation) covers
+**1,000 simulated runs**, each with a different seed.
 
-The model won **561 of 1,000 simulated runs (56.1%)** on Red Deck, Gold Stake.
-The same [evaluation seeds](CONTRIBUTING.md#obelisk-10-evaluation) tracked progress
-during training. Live games can draw different cards and tags from the same seed.
+| Deck | Stake | Wins | Losses | Win rate |
+| --- | --- | ---: | ---: | ---: |
+| Red Deck | Gold Stake | 561 | 439 | **56.1%** |
+
+The same seed can produce different cards and tags in a live game.
+Press **F8**, then **S** to check your own results by deck and stake.
+
+Pilot works best with vanilla Balatro. It skips unsupported positions,
+including hands larger than 16 cards.
 
 ## Saves and results
 

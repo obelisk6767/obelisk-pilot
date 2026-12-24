@@ -52,6 +52,11 @@ the ZIP and DMG. Set `[manifest].version` in [lovely.toml](Pilot/lovely.toml)
 to `MAJOR.MINOR.PATCH` for both packages. Tag the commit with the same version
 prefixed by `v`, such as `v1.0.0`. A mismatched tag stops packaging.
 
+Both READMEs use the captures in [docs](docs). GitHub resolves relative paths.
+The [Thunderstore listing](packaging/r2modman/README.md) uses [public HTTPS links](https://wiki.thunderstore.io/mods/markdown-guide#images)
+to those files on `main`. Check that the GIF and both screenshots load without
+signing in before uploading the ZIP. The installer does not need these images.
+
 ## Runtime map
 
 - [Bootstrap](Pilot/bootstrap.lua) installs the Lovely hooks and reads the path
