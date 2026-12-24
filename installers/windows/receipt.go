@@ -19,7 +19,7 @@ const (
 	receiptV1      = "obelisk-pilot/windows/1"
 	receiptV2      = "obelisk-pilot/windows/2"
 	receiptFormat  = "obelisk-pilot/windows/3"
-	removingFormat = receiptFormat + "/removing"
+	removingFormat = "obelisk-pilot/windows/4/removing"
 	pendingFormat  = receiptFormat + "/installing"
 	manifest       = "Pilot/lovely.toml"
 )
@@ -38,6 +38,7 @@ type receipt struct {
 	LoaderGame string                 `json:"loader_game,omitempty"`
 	Before     map[string]string      `json:"before,omitempty"` // Old v2 in-progress records only.
 	Staged     map[string]publication `json:"staged,omitempty"`
+	IDs        map[string]string      `json:"ids,omitempty"` // Only files verified for this removal.
 }
 
 func inventory(files map[string][]byte) receipt {
@@ -57,16 +58,28 @@ func validDigest(value string) bool {
 
 func (r receipt) valid() bool {
 	switch r.Format {
-	case receiptV1, receiptV2, receiptFormat, receiptV2 + "/installing", removingFormat:
+	case receiptV1, receiptV2, receiptFormat, receiptV2 + "/installing", receiptFormat + "/removing":
 		if r.Files["Pilot/bootstrap.lua"] == "" || r.Files[manifest] == "" {
 			return false
 		}
-	case pendingFormat:
+	case pendingFormat, removingFormat:
 	default:
 		return false
 	}
 	if r.Files == nil || r.Created == nil || (r.LoaderGame != "") != (r.Files["winmm.dll"] != "") ||
 		r.Before["winmm.dll"] != "" || (len(r.Before) != 0 && r.Format != receiptV2+"/installing") {
+		return false
+	}
+	if r.Format == removingFormat {
+		if len(r.IDs) != len(r.Files) {
+			return false
+		}
+		for name := range r.Files {
+			if r.IDs[name] == "" {
+				return false
+			}
+		}
+	} else if len(r.IDs) != 0 {
 		return false
 	}
 	for _, records := range []map[string]string{r.Files, r.Before} {
@@ -89,8 +102,8 @@ func (r receipt) valid() bool {
 	return true
 }
 
-func (r receipt) matches(name, digest string) bool {
-	return digest != "" && r.Files[name] == digest
+func (r receipt) matches(name, digest, id string) bool {
+	return digest != "" && r.Files[name] == digest && (r.Format != removingFormat || r.IDs[name] == id)
 }
 
 func (r receipt) tracks(name string) bool {
@@ -153,6 +166,11 @@ func inspect(root string, files map[string][]byte) (*installation, error) {
 			confirmed["winmm.dll"] = s.previous.Files["winmm.dll"]
 		}
 		s.previous.Files, s.previous.Before, s.previous.Format = confirmed, nil, pendingFormat
+	}
+	if s.previous.Format == receiptFormat+"/removing" {
+		// Early legacy removals recorded only hashes, so no surviving file
+		// can be distinguished from an independent replacement.
+		s.previous = receipt{Format: removingFormat, Files: map[string]string{}, Created: map[string]bool{}}
 	}
 
 	// Only the package and pinned releases supply filesystem paths. Ignore
@@ -251,15 +269,27 @@ type journal struct {
 }
 
 func (j *journal) stage(path string, f *os.File, data []byte) error {
-	name, err := filepath.Rel(filepath.Dir(filepath.Dir(j.path)), path)
-	if err != nil || !validModPath(filepath.ToSlash(name)) {
-		return fmt.Errorf("Invalid staged mod path %q", path)
+	name := "winmm.dll"
+	if j.record.LoaderGame == "" || path != filepath.Join(j.record.LoaderGame, name) {
+		rel, err := filepath.Rel(filepath.Dir(filepath.Dir(j.path)), path)
+		if err != nil || !validModPath(filepath.ToSlash(rel)) {
+			return fmt.Errorf("Invalid staged mod path %q", path)
+		}
+		name = filepath.ToSlash(rel)
 	}
 	id, err := fileID(f)
 	if err != nil {
 		return err
 	}
-	j.record.Staged[filepath.ToSlash(name)] = publication{ID: id, Hash: hash(data)}
+	if j.record.Format == removingFormat {
+		// Rollback recreates a deleted file with a fresh identity.
+		if j.record.Files[name] != hash(data) {
+			return fmt.Errorf("Unexpected rollback content for %s", path)
+		}
+		j.record.IDs[name] = id
+	} else {
+		j.record.Staged[name] = publication{ID: id, Hash: hash(data)}
+	}
 	raw, err := json.Marshal(j.record)
 	if err != nil {
 		return err
@@ -333,7 +363,7 @@ func (s *installation) withReceipt(changes []change, next receipt, confirmed map
 		return nil, err
 	}
 	j := &journal{path: path, raw: s.raw, record: record}
-	plan := []change{{path: path, before: s.raw, after: pending, log: j, checkpoint: s.previous.Format == pendingFormat}}
+	plan := []change{{path: path, before: s.raw, after: pending, log: j, checkpoint: s.recovering()}}
 	for _, c := range changes {
 		// A game-wide loader is claimed only by the final receipt.
 		if c.after != nil && c.path != filepath.Join(next.LoaderGame, "winmm.dll") {
@@ -378,6 +408,10 @@ func (s *installation) resolveAliases(files map[string][]byte) error {
 		}
 		s.previous.Files[name] = digest
 		delete(s.previous.Files, old)
+		if s.previous.IDs != nil {
+			s.previous.IDs[name] = s.previous.IDs[old]
+			delete(s.previous.IDs, old)
+		}
 		skip[old] = true
 	}
 	if len(skip) > 0 {
@@ -400,25 +434,28 @@ func (s *installation) resolveAliases(files map[string][]byte) error {
 	return nil
 }
 
-// Save the verified inventory before deleting the manifest. A legacy
-// install has no receipt. During recovery the previous file IDs would
-// become stale if rollback had to recreate files from their original bytes.
-func (s *installation) withRemovalReceipt(changes []change) ([]change, error) {
-	raw := s.raw
-	recovering := s.previous.Format == pendingFormat
-	if s.legacy || (recovering && len(changes) != 0) {
-		record := s.previous
-		if s.legacy {
-			record.Format = removingFormat
-		}
-		var err error
-		raw, err = json.Marshal(record)
-		if err != nil {
-			return nil, err
-		}
-		if !bytes.Equal(s.raw, raw) {
-			changes = append([]change{{path: s.receiptPath(), before: s.raw, after: raw, checkpoint: recovering}}, changes...)
-		}
+func (s *installation) recovering() bool {
+	return s.previous.Format == pendingFormat || s.previous.Format == removingFormat
+}
+
+// Publish identities before the first deletion. Leave the journal until the
+// last one succeeds, even when the original installation had no receipt.
+func (s *installation) withRemovalReceipt(changes []change, record receipt) ([]change, error) {
+	path := s.receiptPath()
+	if len(changes) == 0 {
+		return []change{{path: path, before: s.raw}}, nil
 	}
-	return append(changes, change{path: s.receiptPath(), before: raw}), nil
+	raw, err := json.Marshal(record)
+	if err != nil {
+		return nil, err
+	}
+	j := &journal{path: path, raw: s.raw, record: record}
+	// Even a successful rollback must retain the identity checks. The
+	// failure could have been caused by a replacement with identical bytes.
+	plan := []change{{path: path, before: s.raw, after: raw, log: j, checkpoint: true}}
+	for _, c := range changes {
+		c.log = j
+		plan = append(plan, c)
+	}
+	return append(plan, change{path: path, before: raw}), nil
 }

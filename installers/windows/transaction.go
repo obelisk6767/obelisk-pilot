@@ -12,6 +12,7 @@ import (
 type change struct {
 	path          string
 	before, after []byte
+	id            string // Required when removing an owned file.
 	log           *journal
 	checkpoint    bool // Verified progress from a previous attempt survives a retry.
 }
@@ -21,11 +22,11 @@ func same(a, b []byte) bool {
 }
 
 func (c change) check() error {
-	current, err := regularFile(c.path)
+	current, id, err := readWithID(c.path)
 	if err != nil {
 		return err
 	}
-	if !same(current, c.before) {
+	if !same(current, c.before) || (c.id != "" && c.id != id) {
 		return fmt.Errorf("File changed during setup: %s", c.path)
 	}
 	return nil
@@ -87,6 +88,9 @@ func execute(changes []change, write func(change) error) error {
 					break
 				}
 				undo := change{path: prev.path, before: prev.after, after: prev.before}
+				if prev.id != "" {
+					undo.log = prev.log
+				}
 				if prev.log != nil && prev.path == prev.log.path {
 					undo.before = prev.log.raw
 				}

@@ -114,17 +114,34 @@ func readPackage(data []byte, expected string) (map[string][]byte, error) {
 }
 
 func regularFile(path string) ([]byte, error) {
+	data, _, err := readWithID(path)
+	return data, err
+}
+
+// Read the content and identity from the same open file. A replacement can
+// have identical bytes without belonging to the same installation.
+func readWithID(path string) ([]byte, string, error) {
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, "", nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("Expected a regular file at %s", path)
+		return nil, "", fmt.Errorf("Expected a regular file at %s", path)
 	}
-	return os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, "", err
+	}
+	defer f.Close()
+	id, err := fileID(f)
+	if err != nil {
+		return nil, "", err
+	}
+	data, err := io.ReadAll(f)
+	return data, id, err
 }
 
 func directory(path string) (bool, error) {
@@ -160,7 +177,7 @@ func (s *installation) planInstall(game string, files map[string][]byte) ([]chan
 	var changes, retire []change
 	var active []byte
 	dll := filepath.Join(game, "winmm.dll")
-	current, err := regularFile(dll)
+	current, loaderID, err := readWithID(dll)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +186,7 @@ func (s *installation) planInstall(game string, files map[string][]byte) ([]chan
 	} else if !bytes.Equal(current, files["winmm.dll"]) {
 		return nil, fmt.Errorf("A different loader is already installed at %s. Check its version before installing Pilot.", dll)
 	}
-	if current == nil || (s.previous.LoaderGame == game && hash(current) == s.previous.Files["winmm.dll"]) {
+	if current == nil || (s.previous.LoaderGame == game && s.previous.matches("winmm.dll", hash(current), loaderID)) {
 		next.LoaderGame = game
 		next.Files["winmm.dll"] = hash(files["winmm.dll"])
 		if current != nil {
@@ -183,13 +200,13 @@ func (s *installation) planInstall(game string, files map[string][]byte) ([]chan
 			continue
 		}
 		path := s.path(name)
-		data, err := regularFile(path)
+		data, id, err := readWithID(path)
 		if err != nil {
 			return nil, err
 		}
 		if data != nil {
 			digest := hash(data)
-			owned := s.previous.matches(name, digest)
+			owned := s.previous.matches(name, digest, id)
 			// Only v1 wrote replacements without a recovery record.
 			if s.previous.Format == receiptV1 && s.previous.tracks(name) && digest == next.Files[name] {
 				owned = true
@@ -328,39 +345,44 @@ func (s *installation) planRemoval(game string, files map[string][]byte, removeL
 	}
 	var changes []change
 	kept := 0
+	record := receipt{Format: removingFormat, Files: map[string]string{}, IDs: map[string]string{}, Created: s.previous.Created}
+	add := func(name, path, id string, data []byte) {
+		record.Files[name], record.IDs[name] = s.previous.Files[name], id
+		c := change{path: path, before: data, id: id}
+		if name == manifest {
+			// Disable the patch before removing any of its dependencies.
+			changes = append([]change{c}, changes...)
+		} else {
+			changes = append(changes, c)
+		}
+	}
 	for _, name := range s.names {
 		if !s.previous.tracks(name) {
 			continue
 		}
 		path := s.path(name)
-		data, err := regularFile(path)
+		data, id, err := readWithID(path)
 		if err != nil {
 			return nil, "", err
 		}
 		if data == nil {
 			continue
 		}
-		digest := hash(data)
-		if !s.previous.matches(name, digest) {
-			if name == manifest {
-				return nil, "", fmt.Errorf("The edited manifest at %s still loads Pilot. Move it outside Mods before uninstalling. No files changed.", path)
-			}
+		if !s.previous.matches(name, hash(data), id) {
 			kept++
 			continue
 		}
-		if name == manifest {
-			// Disable the patch before removing any of its dependencies.
-			changes = append([]change{{path: path, before: data}}, changes...)
-		} else {
-			changes = append(changes, change{path: path, before: data})
-		}
+		add(name, path, id, data)
 	}
-	if len(changes) > 0 && !s.previous.tracks(manifest) {
+	if !record.tracks(manifest) {
 		// A manual install may have appeared after setup was interrupted.
 		if b, err := regularFile(s.path(manifest)); err != nil {
 			return nil, "", err
 		} else if b != nil {
-			return nil, "", fmt.Errorf("An unmanaged manifest at %s may use these files. Move it outside Mods before uninstalling.", s.path(manifest))
+			if len(changes) != 0 {
+				return nil, "", fmt.Errorf("An edited or unmanaged manifest at %s may use these files. Move it outside Mods before uninstalling.", s.path(manifest))
+			}
+			removeLoader = false
 		}
 	}
 	loader := "Lovely was left in place."
@@ -368,19 +390,22 @@ func (s *installation) planRemoval(game string, files map[string][]byte, removeL
 	// game selection, installer ownership, unchanged bytes and no other mods.
 	if removeLoader && game != "" && game == s.previous.LoaderGame && gameAt(game) && !s.sharedLoader() {
 		dll := filepath.Join(game, "winmm.dll")
-		if current, err := regularFile(dll); err == nil && bytes.Equal(current, files["winmm.dll"]) &&
-			hash(current) == s.previous.Files["winmm.dll"] {
-			changes = append(changes, change{path: dll, before: current})
+		if current, id, err := readWithID(dll); err == nil && bytes.Equal(current, files["winmm.dll"]) &&
+			s.previous.matches("winmm.dll", hash(current), id) {
+			record.LoaderGame = game
+			add("winmm.dll", dll, id, current)
 			loader = "Removed the copy of Lovely installed by this setup."
 		}
 	}
-	changes, err := s.withRemovalReceipt(changes)
+	changes, err := s.withRemovalReceipt(changes, record)
 	if err != nil {
 		return nil, "", err
 	}
 	message := "Obelisk Pilot removed."
-	if kept > 0 {
-		message = fmt.Sprintf("Removed unchanged Pilot files. Kept %d edited file(s) in %s.", kept, s.path("Pilot"))
+	if s.previous.Format == removingFormat && len(s.previous.Files) == 0 {
+		message = "Cleared the old uninstall record. File ownership could not be verified, so all remaining files were kept."
+	} else if kept > 0 {
+		message = fmt.Sprintf("Removed verified Pilot files. Kept %d edited or replaced file(s) in %s.", kept, s.path("Pilot"))
 	}
 	return changes, message + "\n\n" + loader + "\nSaves, settings and results were preserved.", nil
 }
