@@ -24,7 +24,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends luajit
       - run: python3 tools/test.py
-      - run: python3 tools/build.py mod
+      - name: Check the release tag and package the mod
+        run: python3 tools/build.py mod
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'
         with:

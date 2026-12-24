@@ -10,6 +10,17 @@ from tools import build
 
 
 class PackageTests(unittest.TestCase):
+    def test_release_version(self):
+        manifest = b'[manifest]\nversion = "2.10.3"\n[[patches]]\nversion = "9.9.9"\n'
+        for ref in ("", "refs/heads/main", "refs/pull/5/merge", "refs/tags/v2.10.3"):
+            self.assertEqual(build.release_version(manifest, ref), "2.10.3")
+        for ref in ("refs/tags/v2.10.2", "refs/tags/v2.10.3-rc1", "refs/tags/vlatest"):
+            with self.assertRaisesRegex(SystemExit, "Expected v2.10.3"):
+                build.release_version(manifest, ref)
+        for bad in (b"", b'[manifest]\nversion = "2.10"', b'[other]\nversion = "1.2.3"'):
+            with self.assertRaisesRegex(SystemExit, "MAJOR.MINOR.PATCH"):
+                build.release_version(bad)
+
     @patch("builtins.print")
     def test_sequential_builds(self, _print):
         with tempfile.TemporaryDirectory() as temp:

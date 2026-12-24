@@ -41,6 +41,12 @@ path of `Balatro.app` to override detection.
 pushes to `main`, version tags (`v*`) and manual runs. Successful non-PR jobs
 upload artifacts. The workflow has read-only repository permissions.
 
+For a release, set `version` under `[manifest]` in [lovely.toml](Pilot/lovely.toml)
+to `MAJOR.MINOR.PATCH`. The builder uses that value for the Windows installer title
+and both macOS bundle versions. Tag the same commit with a `v` prefix, such as
+`v1.0.0`. A mismatched tag stops packaging. The model name is independent of the
+mod version.
+
 ## Runtime map
 
 - [Bootstrap](Pilot/bootstrap.lua) installs the Lovely hooks. Keep the folder name

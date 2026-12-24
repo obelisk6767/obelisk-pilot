@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import os
 import plistlib
+import re
 import shutil
 import struct
 import subprocess
@@ -29,6 +30,20 @@ ARCHIVES = {
 WEIGHTS = {
     "obelisk-1.0": "534ca7d32d9002cea51dc75c6c016234d0ef3b5abf05a2d0d910ac87e921366e",
 }
+
+
+def release_version(manifest, ref=""):
+    """Use the version shipped in every copy of the mod, including source checkouts."""
+    # Read one field in the project's canonical format without a TOML dependency on Python 3.9.
+    header = manifest.decode("utf-8").partition("[manifest]")[2].partition("[")[0]
+    versions = re.findall(r'(?m)^\s*version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*(?:#.*)?$', header)
+    if len(versions) != 1:
+        raise SystemExit('Expected version = "MAJOR.MINOR.PATCH" in Pilot/lovely.toml [manifest].')
+    version = versions[0]
+    if ref.startswith("refs/tags/") and ref != f"refs/tags/v{version}":
+        tag = ref.removeprefix("refs/tags/")
+        raise SystemExit(f"Release tag {tag} does not match Pilot/lovely.toml. Expected v{version}.")
+    return version
 
 
 def digest(data):
@@ -109,7 +124,7 @@ def archive(path, files):
             raise SystemExit(f"Archive validation failed: {path}")
 
 
-def windows(files, work):
+def windows(files, work, version):
     go = shutil.which("go")
     if not go:
         raise SystemExit("Install Go 1.23 or newer to build the Windows installer.")
@@ -142,7 +157,8 @@ def windows(files, work):
     run("vet", "./...")
     blob = payload.read_bytes()
     exe = work / WINDOWS_EXE
-    flags = f"-s -w -H=windowsgui -X main.digest={digest(blob)}"
+    title = f"{APP} {version}"
+    flags = f"-s -w -H=windowsgui -X main.digest={digest(blob)} -X 'main.setupTitle={title}'"
     run("build", "-buildvcs=false", "-trimpath", "-ldflags", flags, "-o", exe, ".")
     binary = exe.read_bytes()
     pe = struct.unpack_from("<I", binary, 60)[0]
@@ -152,6 +168,7 @@ def windows(files, work):
         or struct.unpack_from("<H", binary, pe + 24 + 68)[0] != 2
         or blob not in binary
         or digest(blob).encode("ascii") not in binary
+        or title.encode("ascii") not in binary
     ):
         raise SystemExit("Windows executable or embedded payload verification failed.")
     return exe
@@ -171,7 +188,7 @@ def mac_icon(work, destination):
     subprocess.run(["iconutil", "-c", "icns", iconset, "-o", destination], check=True)
 
 
-def mac_app(files, work):
+def mac_app(files, work, version):
     app = work / "image" / f"{APP}.app"
     contents = app / "Contents"
     resources = contents / "Resources"
@@ -193,8 +210,8 @@ def mac_app(files, work):
                 "CFBundleName": APP,
                 "CFBundleIconFile": "Pilot.icns",
                 "CFBundlePackageType": "APPL",
-                "CFBundleShortVersionString": "1.0.0",
-                "CFBundleVersion": "1",
+                "CFBundleShortVersionString": version,
+                "CFBundleVersion": version,
                 "LSMinimumSystemVersion": "11.0",
                 "LSUIElement": True,
             }
@@ -239,10 +256,10 @@ def mac_app(files, work):
     return app
 
 
-def macos(files, work):
-    app = mac_app(files, work)
+def macos(files, work, version):
+    app = mac_app(files, work, version)
     subprocess.run(
-        [sys.executable, ROOT / "tests/launcher.py", app / "Contents/MacOS/Pilot"], check=True
+        [sys.executable, ROOT / "tests/launcher.py", app / "Contents/MacOS/Pilot", version], check=True
     )
     (app.parent / "Applications").symlink_to("/Applications", target_is_directory=True)
     image = work / MACOS_DMG
@@ -282,7 +299,7 @@ def publish(output, artifacts):
             raise SystemExit(f"Unexpected symlink in build output: {path}")
         checksum = digest(path.read_bytes())
         if f"{checksum}  {name}" not in previous:
-            raise SystemExit(f"Unverified package: {path}. Rebuild it or use a clean --output directory.")
+            raise SystemExit(f"Unverified package: {path}. Rebuild it or use an empty --output folder.")
         hashes[name] = checksum
 
     lines = "".join(f"{hashes[name]}  {name}\n" for name in sorted(hashes))
@@ -320,10 +337,12 @@ def main():
         parser.error("macOS packaging needs a Mac. Use 'windows' or 'mod' on other hosts.")
 
     files = mod_files()
+    version = release_version(files["Pilot/lovely.toml"], os.environ.get("GITHUB_REF", ""))
+    print(f"Building {APP} {version}")
     with tempfile.TemporaryDirectory(prefix="obelisk-") as scratch:
         work = Path(scratch).resolve()
         if args.target == "run":
-            binary = mac_app(files, work) / "Contents/MacOS/Pilot"
+            binary = mac_app(files, work, version) / "Contents/MacOS/Pilot"
             subprocess.run([binary, *(["--check"] if args.check else [])], check=True)
             return
 
@@ -333,9 +352,9 @@ def main():
             archive(portable, files)
             outputs.append(portable)
         if args.target in ("all", "windows"):
-            outputs.append(windows(files, work))
+            outputs.append(windows(files, work, version))
         if args.target in ("all", "macos"):
-            outputs.append(macos(files, work))
+            outputs.append(macos(files, work, version))
 
         publish(args.output, outputs)
 

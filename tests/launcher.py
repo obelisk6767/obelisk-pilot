@@ -1,13 +1,16 @@
 """Exercise the signed macOS launcher with an isolated home and a stub Steam app."""
 
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 
-def check_launcher(binary, home):
+def check_launcher(binary, version, home):
+    info = plistlib.loads((binary.parents[1] / "Info.plist").read_bytes())
+    assert info["CFBundleShortVersionString"] == info["CFBundleVersion"] == version
     game = home / "Balatro.app"
     stub = game / "Contents/MacOS/love"
     stub.parent.mkdir(parents=True)
@@ -66,5 +69,5 @@ exit "$STUB_EXIT"
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="Pilot test ") as temp:
-        check_launcher(Path(sys.argv[1]), Path(temp).resolve())
-    print("macOS launcher passed path checks, cleanup and failure diagnostics.")
+        check_launcher(Path(sys.argv[1]), sys.argv[2], Path(temp).resolve())
+    print("macOS launcher passed version, path, cleanup and diagnostic checks.")

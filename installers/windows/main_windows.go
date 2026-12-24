@@ -14,7 +14,8 @@ import (
 
 //go:embed payload.zip
 var payload []byte
-var digest string // Pinned at build time by tools/build.py.
+var digest string                // Pinned at build time by tools/build.py.
+var setupTitle = "Obelisk Pilot" // The release builder includes the manifest version.
 
 func wide(s string) *uint16 {
 	p, _ := syscall.UTF16PtrFromString(s)
@@ -27,7 +28,7 @@ func systemDLL(name string) *syscall.LazyDLL {
 
 func message(text string, flags uintptr) uintptr {
 	result, _, _ := systemDLL("user32.dll").NewProc("MessageBoxW").Call(0,
-		uintptr(unsafe.Pointer(wide(text))), uintptr(unsafe.Pointer(wide("Obelisk Pilot"))), flags)
+		uintptr(unsafe.Pointer(wide(text))), uintptr(unsafe.Pointer(wide(setupTitle))), flags)
 	return result
 }
 
@@ -89,7 +90,7 @@ func chooseGame() (string, error) {
 	filter := utf16.Encode([]rune("Balatro (Balatro.exe)\x00Balatro.exe\x00\x00"))
 	dialog := openFileName{
 		file: &filename[0], maxFile: uint32(len(filename)), filter: &filter[0], index: 1,
-		title: wide("Obelisk Pilot - Select Balatro.exe in your game folder"),
+		title: wide(setupTitle + " - Select Balatro.exe in your game folder"),
 		flags: 0x80000 | 0x1000 | 0x800 | 8,
 	}
 	dialog.size = uint32(unsafe.Sizeof(dialog))
