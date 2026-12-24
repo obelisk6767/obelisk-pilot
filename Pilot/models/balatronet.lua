@@ -249,7 +249,7 @@ local function deck(o, pareidolia)
             nines = nines + 1
         end
         if k ~= 'm_stone' and (pareidolia or r >= 11 and r <= 13) then faces = faces + 1 end
-        if c.area == G.deck or c.wheel_flipped or c.area == G.hand and c.facing == 'back' then
+        if c.area == G.deck or c.ability.wheel_flipped or c.area == G.hand and c.facing == 'back' then
             rem = rem + 1
             t[14] = t[14] + 1
             if k == 'm_stone' then

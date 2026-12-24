@@ -161,6 +161,24 @@ for _, i in ipairs({ 13, 38, 37, 23, 22, 34, 46, 40 }) do
     end
 end
 local state = check(2)
+-- Face-down discards remain in the public deck preview until revealed.
+do
+    local hidden, undealt = table.remove(G.hand.cards, 1), G.deck.cards[1]
+    hidden.facing, hidden.ability.wheel_flipped, hidden.area = 'back', true, G.discard
+    G.discard.cards = { hidden }
+    local before = adapter.encode(A.capture(history))
+    local hearts
+    for _, t in ipairs(before.tokens) do
+        if t[1] == 74 then hearts = t[4] end
+    end
+    assert(hearts[13] * 4 == 1 and hearts[26] * 52 == 45)
+    hidden.base, undealt.base = undealt.base, hidden.base
+    equal(adapter.encode(A.capture(history)), before, 'hidden discard')
+    hidden.base, undealt.base = undealt.base, hidden.base
+    hidden.facing, hidden.ability.wheel_flipped, hidden.area = 'front', nil, G.hand
+    G.discard.cards = {}
+    table.insert(G.hand.cards, 1, hidden)
+end
 -- The PC5SI46R shop and this test position both target a 600-chip boss.
 local H = module('game/history')
 local saved =
