@@ -54,6 +54,23 @@ class PackageTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "MAJOR.MINOR.PATCH"):
                 build.release_version(bad)
 
+    def test_release_version_uses_the_actual_manifest(self):
+        actual = b'[manifest]\nversion = "1.0.0" # release\n'
+        decoy = b'[vars]\n# Version copied from [manifest]\nversion = "2.1.3"\n' + actual
+        if build.tomllib:
+            self.assertEqual(build.release_version(decoy), "1.0.0")
+        for parser in (build.tomllib, None):
+            with self.subTest(parser=parser), patch.object(build, "tomllib", parser):
+                self.assertEqual(build.release_version(b"# [manifest]\n" + actual), "1.0.0")
+                with self.assertRaises(SystemExit):
+                    build.release_version(decoy, "refs/tags/v2.1.3")
+                with self.assertRaises(SystemExit):
+                    build.release_version(actual + b'version = "2.1.3"\n')
+                for version in ("01.2.3", "1.02.3", "1.2.03"):
+                    with self.assertRaisesRegex(SystemExit, "MAJOR.MINOR.PATCH"):
+                        build.release_version(actual.replace(b"1.0.0", version.encode()))
+                self.assertEqual(build.release_version(actual.replace(b"1.0.0", b"0.0.0")), "0.0.0")
+
     @patch("builtins.print")
     def test_sequential_builds(self, _print):
         with tempfile.TemporaryDirectory() as temp:

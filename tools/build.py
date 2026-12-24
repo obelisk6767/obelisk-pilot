@@ -15,6 +15,11 @@ import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+try:
+    import tomllib
+except ImportError:  # Python 3.9 and 3.10
+    tomllib = None
+
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGING = ROOT / "packaging"
 CACHE = ROOT / ".build/cache"
@@ -55,14 +60,41 @@ RUNTIME_FILES = (
 )
 
 
+def _legacy_version(text):
+    """Accept only the project's simple, first-table manifest on older Python."""
+    lines = (line.partition("#")[0].strip() for line in text.splitlines())
+    fields = filter(None, lines)
+    if next(fields, None) != "[manifest]":
+        return None
+    version = None
+    for line in fields:
+        if line.startswith("["):
+            break
+        if re.fullmatch(r"(?:priority\s*=\s*-?[0-9]+|dump_lua\s*=\s*(?:true|false))", line):
+            continue
+        match = re.fullmatch(r"""version\s*=\s*(["'])([0-9.]+)\1""", line)
+        if not match or version is not None:
+            return None
+        version = match[2]
+    return version
+
+
 def release_version(manifest, ref=""):
     """Use the version shipped in every copy of the mod, including source checkouts."""
-    # Read one field in the project's canonical format without a TOML dependency on Python 3.9.
-    header = manifest.decode("utf-8").partition("[manifest]")[2].partition("[")[0]
-    versions = re.findall(r'(?m)^\s*version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*(?:#.*)?$', header)
-    if len(versions) != 1:
-        raise SystemExit('Expected version = "MAJOR.MINOR.PATCH" in Pilot/lovely.toml [manifest].')
-    version = versions[0]
+    text = manifest.decode("utf-8")
+    if tomllib is None:
+        version = _legacy_version(text)
+    else:
+        try:
+            table = tomllib.loads(text).get("manifest")
+        except tomllib.TOMLDecodeError as exc:
+            raise SystemExit(f"Invalid Pilot/lovely.toml: {exc}") from exc
+        version = table.get("version") if isinstance(table, dict) else None
+    number = r"(?:0|[1-9][0-9]*)"
+    if not isinstance(version, str) or not re.fullmatch(rf"{number}\.{number}\.{number}", version):
+        raise SystemExit(
+            'Expected version = "MAJOR.MINOR.PATCH" in the [manifest] table of Pilot/lovely.toml.'
+        )
     if ref.startswith("refs/tags/") and ref != f"refs/tags/v{version}":
         tag = ref.removeprefix("refs/tags/")
         raise SystemExit(f"Release tag {tag} does not match Pilot/lovely.toml. Expected v{version}.")
