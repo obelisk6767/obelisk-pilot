@@ -6,24 +6,27 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
-	"time"
 )
 
 const lovelyHash = "6f707d32ff022f155584340bfb19cd93205cb47234e8bec80ccfc747222dfea2"
-const lovely09 = "ccfed59e4d245b7802c684fc86708e0a937f584d6e07d1ecc11e8eae22f9fc1a"
-const lovely08 = "a9a39c8c61d5cdcb9ea67e7ee5916d7f60dfe40b31474381cbdf0102f698fbb4"
 
 func hash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 
 func gameAt(dir string) bool {
 	if !filepath.IsAbs(dir) {
+		return false
+	}
+	if ok, _ := directory(dir); !ok {
 		return false
 	}
 	f, err := os.Open(filepath.Join(dir, "Balatro.exe"))
@@ -76,6 +79,12 @@ func discover(direct, roots []string) string {
 	return ""
 }
 
+func validModPath(name string) bool {
+	return strings.HasPrefix(name, "Pilot/") && filepath.IsLocal(name) &&
+		!strings.ContainsAny(name, ":\\") && filepath.ToSlash(filepath.Clean(name)) == name &&
+		!strings.EqualFold(name, "Pilot/"+receiptFile)
+}
+
 func readPackage(data []byte, expected string) (map[string][]byte, error) {
 	if hash(data) != expected {
 		return nil, errors.New("The installer is damaged. Get a fresh copy.")
@@ -87,9 +96,7 @@ func readPackage(data []byte, expected string) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	for _, entry := range z.File {
 		name := entry.Name
-		if (name != "winmm.dll" && !strings.HasPrefix(name, "Pilot/")) || !filepath.IsLocal(name) ||
-			strings.ContainsAny(name, ":\\") || filepath.ToSlash(filepath.Clean(name)) != name ||
-			!entry.Mode().IsRegular() || files[name] != nil {
+		if (name != "winmm.dll" && !validModPath(name)) || !entry.Mode().IsRegular() || files[name] != nil {
 			return nil, fmt.Errorf("Invalid package entry %q", name)
 		}
 		f, err := entry.Open()
@@ -109,156 +116,364 @@ func readPackage(data []byte, expected string) (map[string][]byte, error) {
 	return files, nil
 }
 
-func fileHash(path string) (string, error) {
-	info, err := os.Lstat(path)
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("Expected a regular file at %s", path)
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	return hash(b), nil
+const receiptFile = ".obelisk-install.json"
+const receiptFormat = "obelisk-pilot/windows/1"
+
+// The package supplies the allowed paths. The receipt only records ownership.
+type receipt struct {
+	Format     string            `json:"format"`
+	Files      map[string]string `json:"files"`
+	Created    map[string]bool   `json:"created"`
+	LoaderGame string            `json:"loader_game,omitempty"`
 }
 
-func writeNew(name string, data []byte) error {
-	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+func regularFile(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("Expected a regular file at %s", path)
+	}
+	return os.ReadFile(path)
+}
+
+func directory(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return false, fmt.Errorf("Expected a directory without links at %s", path)
+	}
+	return true, nil
+}
+
+type installation struct {
+	mods        string
+	names, dirs []string
+	previous    receipt
+	raw         []byte
+	legacy      bool
+}
+
+func (s *installation) path(name string) string {
+	return filepath.Join(s.mods, filepath.FromSlash(name))
+}
+
+func (s *installation) receiptPath() string {
+	return filepath.Join(s.mods, "Pilot", receiptFile)
+}
+
+func inspect(root string, files map[string][]byte) (*installation, error) {
+	if !filepath.IsAbs(root) {
+		return nil, errors.New("Expected an absolute Balatro save path.")
+	}
+	s := &installation{mods: filepath.Join(root, "Mods")}
+	if len(files["Pilot/bootstrap.lua"]) == 0 || len(files["winmm.dll"]) == 0 {
+		return nil, errors.New("The installer is incomplete.")
+	}
+	dirs := map[string]bool{}
+	for name := range files {
+		if name == "winmm.dll" {
+			continue
+		}
+		if !validModPath(name) {
+			return nil, fmt.Errorf("Invalid mod path %q", name)
+		}
+		s.names = append(s.names, name)
+		for parent := filepath.Dir(name); parent != "."; parent = filepath.Dir(parent) {
+			dirs[filepath.ToSlash(parent)] = true
+		}
+	}
+	for dir := range dirs {
+		s.dirs = append(s.dirs, dir)
+	}
+	sort.Strings(s.dirs)
+	sort.Strings(s.names)
+	// Check parents first so a redirected folder cannot lead us outside Pilot.
+	for _, dir := range []string{root, s.mods} {
+		if _, err := directory(dir); err != nil {
+			return nil, err
+		}
+	}
+	for _, dir := range s.dirs {
+		if _, err := directory(s.path(dir)); err != nil {
+			return nil, err
+		}
+	}
+	raw, err := regularFile(s.receiptPath())
+	if err != nil {
+		return nil, err
+	}
+	s.raw = raw
+	if raw == nil {
+		// The previous standalone EXE had two installer-only licenses. Require
+		// every file to match, and never assume it installed the game DLL.
+		if files["Pilot/LICENSE-Go.txt"] == nil || files["Pilot/LICENSE-Lovely.md"] == nil {
+			return s, nil
+		}
+		for _, name := range s.names {
+			b, err := regularFile(s.path(name))
+			if err != nil || b == nil || !bytes.Equal(b, files[name]) {
+				return s, nil
+			}
+		}
+		s.legacy = true
+		s.previous = s.inventory(files)
+		s.previous.Created = dirs
+		return s, nil
+	}
+	invalid := fmt.Errorf("Invalid installer receipt at %s. No files changed.", s.receiptPath())
+	if json.Unmarshal(raw, &s.previous) != nil || s.previous.Format != receiptFormat ||
+		s.previous.Files["Pilot/bootstrap.lua"] == "" || s.previous.Created == nil ||
+		(s.previous.LoaderGame != "") != (s.previous.Files["winmm.dll"] != "") {
+		return nil, invalid
+	}
+	for name, digest := range s.previous.Files {
+		b, err := hex.DecodeString(digest)
+		if files[name] == nil || err != nil || len(b) != sha256.Size {
+			return nil, invalid
+		}
+	}
+	for name := range s.previous.Created {
+		if !dirs[name] {
+			return nil, invalid
+		}
+	}
+	return s, nil
+}
+
+func (s *installation) inventory(files map[string][]byte) receipt {
+	r := receipt{Format: receiptFormat, Files: map[string]string{}, Created: map[string]bool{}}
+	for _, name := range s.names {
+		r.Files[name] = hash(files[name])
+	}
+	return r
+}
+
+// Keep the original bytes in memory only for the duration of a transaction.
+// Replacements use a fresh file so a hard link cannot modify a second copy.
+type change struct {
+	path          string
+	before, after []byte
+}
+
+func same(a, b []byte) bool {
+	return (a == nil) == (b == nil) && bytes.Equal(a, b)
+}
+
+func (c change) apply() error {
+	current, err := regularFile(c.path)
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
-	err = errors.Join(err, f.Close())
-	if err == nil {
-		h, e := fileHash(name)
-		if e != nil {
-			err = e
-		} else if h != hash(data) {
-			err = fmt.Errorf("Verification failed for %s", name)
-		}
+	if !same(current, c.before) {
+		return fmt.Errorf("File changed during setup: %s", c.path)
+	}
+	if c.after == nil {
+		return os.Remove(c.path)
+	}
+	var f *os.File
+	if c.before == nil {
+		f, err = os.OpenFile(c.path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	} else {
+		f, err = os.CreateTemp(filepath.Dir(c.path), ".pilot-*")
 	}
 	if err != nil {
-		return errors.Join(err, os.Remove(name))
+		return err
+	}
+	_, err = f.Write(c.after)
+	err = errors.Join(err, f.Close())
+	if err == nil {
+		data, readErr := regularFile(f.Name())
+		if readErr != nil || !same(data, c.after) {
+			err = fmt.Errorf("Verification failed for %s", c.path)
+		}
+	}
+	if err == nil && c.before != nil {
+		err = os.Rename(f.Name(), c.path)
+	}
+	if err != nil {
+		return errors.Join(err, os.Remove(f.Name()))
 	}
 	return nil
 }
 
-func backup(root, pilot string) (string, error) {
-	info, err := os.Lstat(pilot)
-	if os.IsNotExist(err) {
-		return "", nil
+func apply(changes []change) error {
+	for i, c := range changes {
+		if err := c.apply(); err != nil {
+			for j := i - 1; j >= 0; j-- {
+				prev := changes[j]
+				err = errors.Join(err, change{prev.path, prev.after, prev.before}.apply())
+			}
+			return err
+		}
 	}
-	if err != nil {
-		return "", err
-	}
-	entry, e := os.ReadFile(filepath.Join(pilot, "bootstrap.lua"))
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || e != nil || !bytes.Contains(entry, []byte("BalatroPilot")) {
-		return "", fmt.Errorf("An unrecognized folder is using %s. Move it outside Mods first.", pilot)
-	}
-	base := filepath.Join(root, "Pilot-Backups")
-	if err := os.MkdirAll(base, 0755); err != nil {
-		return "", err
-	}
-	dir, err := os.MkdirTemp(base, time.Now().Format("20060102-150405-"))
-	if err != nil {
-		return "", err
-	}
-	dest := filepath.Join(dir, "Pilot")
-	if err = os.Rename(pilot, dest); err != nil {
-		return "", err
-	}
-	return dest, nil
+	return nil
 }
 
-// Reuse an identical Lovely loader. Only migrate legacy DLLs with a known release hash.
-func install(root, game string, files map[string][]byte) (message string, err error) {
+func install(root, game string, files map[string][]byte) (string, error) {
 	if !gameAt(game) {
 		return "", errors.New("Select the folder containing the 64-bit Balatro.exe.")
 	}
-	dll := filepath.Join(game, "winmm.dll")
-	old := filepath.Join(game, "version.dll")
-	oldBackup := old + ".Pilot-backup"
-	current, err := fileHash(dll)
+	s, err := inspect(root, files)
 	if err != nil {
 		return "", err
 	}
-	if current != "" && current != hash(files["winmm.dll"]) {
+	next := s.inventory(files)
+	changes := []change{}
+	old := filepath.Join(game, "version.dll")
+	if _, err := os.Lstat(old); !os.IsNotExist(err) {
+		return "", fmt.Errorf("Check the existing loader at %s. Update Lovely separately before installing Pilot.", old)
+	}
+	dll := filepath.Join(game, "winmm.dll")
+	current, err := regularFile(dll)
+	if err != nil {
+		return "", err
+	}
+	if current == nil {
+		changes = append(changes, change{dll, nil, files["winmm.dll"]})
+	} else if !bytes.Equal(current, files["winmm.dll"]) {
 		return "", fmt.Errorf("A different loader is already installed at %s. Check its version before installing Pilot.", dll)
 	}
-	legacy, err := fileHash(old)
+	if current == nil || (s.previous.LoaderGame == game && hash(current) == s.previous.Files["winmm.dll"]) {
+		next.LoaderGame = game
+		next.Files["winmm.dll"] = hash(files["winmm.dll"])
+	}
+
+	for _, name := range s.names {
+		path := s.path(name)
+		data, err := regularFile(path)
+		if err != nil {
+			return "", err
+		}
+		if data != nil && hash(data) != s.previous.Files[name] {
+			return "", fmt.Errorf("Setup will not overwrite an edited or unmanaged file at %s. Move it outside Mods before trying again.", path)
+		}
+		if !same(data, files[name]) {
+			changes = append(changes, change{path, data, files[name]})
+		}
+	}
+	if err := os.MkdirAll(s.mods, 0755); err != nil {
+		return "", err
+	}
+	var created []string
+	complete := false
+	defer func() {
+		if !complete {
+			for i := len(created) - 1; i >= 0; i-- {
+				os.Remove(created[i]) // Empty directories created by this attempt only.
+			}
+		}
+	}()
+	for _, dir := range s.dirs {
+		path := s.path(dir)
+		exists, err := directory(path)
+		if err != nil {
+			return "", err
+		}
+		if !exists {
+			if err := os.Mkdir(path, 0755); err != nil {
+				return "", err
+			}
+			created = append(created, path)
+		}
+		if !exists || s.previous.Created[dir] {
+			next.Created[dir] = true
+		}
+	}
+	raw, err := json.Marshal(next)
 	if err != nil {
 		return "", err
 	}
-	if legacy != "" {
-		if legacy != lovely08 && legacy != lovely09 {
-			return "", fmt.Errorf("Unrecognized file at %s. Check the current loader before installing Pilot.", old)
-		}
-		if _, e := os.Lstat(oldBackup); !os.IsNotExist(e) {
-			return "", fmt.Errorf("Check the previous backup at %s", oldBackup)
-		}
+	if !bytes.Equal(s.raw, raw) {
+		changes = append(changes, change{s.receiptPath(), s.raw, raw})
 	}
-	mods := filepath.Join(root, "Mods")
-	if err = os.MkdirAll(mods, 0755); err != nil {
+	if err := apply(changes); err != nil {
 		return "", err
 	}
-	staging, err := os.MkdirTemp(root, "Pilot-stage-")
+	complete = true
+	return "Obelisk Pilot installed. Launch Balatro through Steam.\n\nPress G for one move, F7 for Auto, or F8 for settings. Run this installer again to update or uninstall.", nil
+}
+
+func (s *installation) installed() bool { return s.raw != nil || s.legacy }
+
+func (s *installation) sharedLoader() bool {
+	entries, err := os.ReadDir(s.mods)
+	if err != nil {
+		return true
+	}
+	for _, entry := range entries {
+		// Lovely keeps its own logs and configuration under Mods/lovely.
+		if !entry.IsDir() || (!strings.EqualFold(entry.Name(), "Pilot") && !strings.EqualFold(entry.Name(), "lovely")) {
+			return true
+		}
+	}
+	return false
+}
+
+func uninstall(root, game string, files map[string][]byte) (string, error) {
+	s, err := inspect(root, files)
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(staging)
-	for name, b := range files {
-		if name == "winmm.dll" {
+	if !s.installed() {
+		return "No matching Windows installation was found. No files changed.", nil
+	}
+	var changes []change
+	kept := 0
+	for _, name := range s.names {
+		expected, owned := s.previous.Files[name]
+		if !owned {
 			continue
 		}
-		dest := filepath.Join(staging, filepath.FromSlash(name))
-		if err = os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+		path := s.path(name)
+		data, err := regularFile(path)
+		if err != nil {
 			return "", err
 		}
-		if err = writeNew(dest, b); err != nil {
-			return "", err
+		if data == nil {
+			continue
+		}
+		if hash(data) != expected {
+			kept++
+			continue
+		}
+		changes = append(changes, change{path, data, nil})
+	}
+	loader := "Lovely was left in place."
+	// Never take a deletion path from the receipt. Require an independent
+	// game selection, installer ownership, unchanged bytes and no other mods.
+	if game != "" && game == s.previous.LoaderGame && gameAt(game) && !s.sharedLoader() {
+		dll := filepath.Join(game, "winmm.dll")
+		if current, err := regularFile(dll); err == nil && bytes.Equal(current, files["winmm.dll"]) &&
+			hash(current) == s.previous.Files["winmm.dll"] {
+			changes = append(changes, change{dll, current, nil})
+			loader = "Removed the copy of Lovely installed by this setup."
 		}
 	}
-	pilot := filepath.Join(mods, "Pilot")
-	saved, err := backup(root, pilot)
-	if err != nil {
+	if s.raw != nil {
+		changes = append(changes, change{s.receiptPath(), s.raw, nil})
+	}
+	if err := apply(changes); err != nil {
 		return "", err
 	}
-	if saved != "" {
-		defer func() {
-			if err != nil {
-				err = errors.Join(err, os.Rename(saved, pilot))
-			}
-		}()
-		message += "\n\nPrevious Pilot saved in\n" + saved
-	}
-	if legacy != "" {
-		if err = os.Rename(old, oldBackup); err != nil {
-			return "", err
+	for i := len(s.dirs) - 1; i >= 0; i-- {
+		dir := s.dirs[i]
+		if s.previous.Created[dir] {
+			os.Remove(s.path(dir)) // Only succeeds if empty.
 		}
-		defer func() {
-			if err != nil {
-				err = errors.Join(err, os.Rename(oldBackup, old))
-			}
-		}()
-		message += "\n\nPrevious Lovely saved as\n" + oldBackup
 	}
-	if current == "" {
-		if err = writeNew(dll, files["winmm.dll"]); err != nil {
-			return "", err
-		}
-		defer func() {
-			if err != nil {
-				err = errors.Join(err, os.Remove(dll))
-			}
-		}()
+	message := "Obelisk Pilot removed."
+	if kept > 0 {
+		message = fmt.Sprintf("Removed unchanged Pilot files. Kept %d edited file(s) in %s.", kept, s.path("Pilot"))
 	}
-	if err = os.Rename(filepath.Join(staging, "Pilot"), pilot); err != nil {
-		return "", err
-	}
-	return "Obelisk Pilot installed. Start Balatro from Steam.\n\nStart a run in Hint mode. Press G for one move, F7 for Auto, or F8 for settings.\n\n" + game + "\n" + pilot + message, nil
+	return message + "\n\n" + loader + "\nSaves, settings and results were preserved.", nil
 }

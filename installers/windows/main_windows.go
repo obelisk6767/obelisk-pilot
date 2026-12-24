@@ -145,28 +145,56 @@ func run() (string, error) {
 	if busy {
 		return "", errors.New("Close Balatro and run this installer again.")
 	}
-	if len(os.Args) == 2 && os.Args[1] == "--uninstall" {
-		if message("Remove Obelisk Pilot from Mods? A backup will be kept. Lovely, other mods and saved games will stay in place.", 0x24) != 6 {
-			return "", nil
-		}
-		saved, err := backup(root, filepath.Join(root, "Mods", "Pilot"))
-		if err != nil {
-			return "", err
-		}
-		if saved == "" {
-			return "Obelisk Pilot is already uninstalled.", nil
-		}
-		return "Obelisk Pilot removed. Backup saved in\n" + saved, nil
-	}
-	if len(os.Args) != 1 {
+	remove := len(os.Args) == 2 && os.Args[1] == "--uninstall"
+	if len(os.Args) != 1 && !remove {
 		return "", errors.New("Run Obelisk Pilot Setup without arguments to install, or with --uninstall to remove Pilot.")
-	}
-	game, err := findGame()
-	if err != nil || game == "" {
-		return "", err
 	}
 	files, err := readPackage(payload, digest)
 	if err != nil {
+		return "", err
+	}
+	s, err := inspect(root, files)
+	if err != nil {
+		return "", err
+	}
+	if s.installed() && !remove {
+		prompt := "Obelisk Pilot is already installed."
+		if s.legacy {
+			prompt = "These files match an older Windows installer. Choose Cancel if you installed Pilot another way."
+		}
+		switch message(prompt+"\n\nYes — Update or repair without a backup.\nNo — Uninstall.\nCancel — Leave everything unchanged.", 0x23) {
+		case 6: // Yes
+		case 7: // No
+			remove = true
+		default:
+			return "", nil
+		}
+	}
+	if remove {
+		if !s.installed() {
+			return "No matching Windows installation was found. No files changed.", nil
+		}
+		prompt := "Remove unchanged Obelisk Pilot files?\n\nEdited files, other mods, saves, settings and results will stay in place."
+		ownsLoader := s.previous.LoaderGame != "" && !s.sharedLoader()
+		if ownsLoader {
+			prompt += "\n\nSetup will also remove its own unchanged Lovely loader if it can verify the game folder."
+		} else if s.legacy {
+			prompt += "\n\nOnly continue if you used the previous Windows installer. Lovely will stay in place."
+		}
+		if message(prompt, 0x124) != 6 { // Yes/No, default to No.
+			return "", nil
+		}
+		var game string
+		if ownsLoader {
+			game, err = findGame()
+			if err != nil {
+				return "", err
+			}
+		}
+		return uninstall(root, game, files)
+	}
+	game, err := findGame()
+	if err != nil || game == "" {
 		return "", err
 	}
 	return install(root, game, files)

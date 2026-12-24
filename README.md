@@ -103,11 +103,20 @@ cancel the restart without interrupting the retry.
 <details>
 <summary><strong>Upgrade, troubleshoot or uninstall</strong></summary>
 
-- **Windows** — Run the new installer to upgrade. It backs up the previous mod under
-  `Pilot-Backups` in the save directory. It reuses a matching `winmm.dll`, backs up
-  recognized Lovely 0.8 and 0.9 loaders, and stops on unknown DLL conflicts.
-  To remove Pilot, run `.\Obelisk-Pilot-Windows-x64.exe --uninstall` from the installer
-  directory. The shared loader stays in place.
+- **Windows** — Close Balatro and run the EXE again. Choose **Yes** to update or
+  repair, **No** to uninstall and confirm, or **Cancel** to leave everything as is.
+  To go straight to the removal prompt, run
+  `.\Obelisk-Pilot-Windows-x64.exe --uninstall` in PowerShell.
+  - Reinstalling skips identical files and creates no backups. Setup stops before
+    overwriting edited or unmanaged files, a different `winmm.dll` or a legacy
+    `version.dll`. Resolve any loader conflict separately.
+  - Uninstall removes only unchanged files tracked in `Mods/Pilot/.obelisk-install.json`.
+    It preserves edited and extra files, saves, settings, results and old backups.
+    Setup removes `winmm.dll` only if it installed that copy, can verify the game
+    folder and loader, and finds no other mods.
+  - The previous EXE had no install record. If all its files match, including
+    both bundled licenses, setup can recognize that copy. Continue only if you
+    used the EXE. Its existing Lovely loader stays in place.
 - **macOS** — Replace the app to upgrade or move it to Trash to uninstall. The launcher
   uses a temporary mod directory. Launching from Steam bypasses this copy of Pilot.
   If Balatro exits unexpectedly, the launcher reports the exit code or signal and

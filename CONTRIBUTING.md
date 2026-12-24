@@ -25,7 +25,10 @@ To change the output directory, pass `--output DIRECTORY`. Windows users can use
 
 The builder checks the model hashes and caches verified Lovely archives in
 `.build/cache/`. A warm cache supports offline builds. The Windows target runs the
-Go install and rollback tests against its embedded payload. The Mac target checks
+Go installer tests with the embedded payload in temporary game directories.
+They cover repeat installs, upgrades, rollback, removal and shared loaders.
+Only package paths may be managed. The install record tracks file hashes and
+which directories and loader the installer created. The Mac target checks
 both architectures, the app signature and the disk image. It runs the signed
 launcher against a stub game in a temporary home to test path detection, cleanup
 and failure reports. Verify a build on macOS
