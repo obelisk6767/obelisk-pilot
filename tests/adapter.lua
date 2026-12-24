@@ -329,11 +329,96 @@ G.SETTINGS.paused = false
 G.CONTROLLER.locked = true
 assert(A.capture(history) == nil)
 G.CONTROLLER.locked = false
-local oversized = { hand = {} }
-for i = 1, 17 do
-    oversized.hand[i] = true
+
+-- The Serpent can deal beyond the actor's window. Only visible cards affect
+-- hand features, swap eligibility and the 16-bit selection mask.
+do
+    local cards, moves = {}, { free = 0, hand = {}, jokers = {} }
+    G.hand.cards = cards
+    local function draw()
+        local card = table.remove(G.deck.cards)
+        card.area = G.hand
+        cards[#cards + 1] = card
+    end
+    for _ = 1, 18 do
+        draw()
+    end
+    cards[17].seal = 'Purple'
+    local s = A.capture(moves)
+    local obs = adapter.encode(s)
+    assert(s.hand == cards and #cards == 18 and #obs.meta == 16 and #obs.actions == 2)
+    equal(obs.actions[1], { 0, 0, 79, 1, 5, 65535 }, 'play')
+    assert(plan(s, 1, 16) and not plan(s, 1, 17) and not plan(s, 2, 18))
+    local tail = cards[17]
+    G.hand.cards = { unpack(cards, 1, 16) }
+    equal(adapter.encode(A.capture(moves)), obs, 'invisible tail')
+    G.hand.cards = cards
+    local first_card = table.remove(cards, 1)
+    s = A.capture(moves)
+    assert(plan(s, 1, 16).picks[1] == tail and #s.actions == 17)
+    assert(s.actions[17].name == 'swap_hand' and s.actions[17].i == 16)
+    assert(adapter.encode(s).tokens[17][3][5] == 390)
+    table.insert(cards, 1, first_card)
+
+    -- Slot 16 is a normal forced token. Slot 17 must never alias Joker 1.
+    cards[16].ability.forced_selection = true
+    s = A.capture(moves)
+    assert(adapter.encode(s).forced == 16 and plan(s, 1, 16) and not plan(s, 1, 1))
+    cards[16].ability.forced_selection = nil
+    cards[17].ability.forced_selection = true
+    s = A.capture(moves)
+    local forced = adapter.encode(s)
+    assert(forced.forced == 0)
+    equal(forced.tokens, obs.tokens, 'forced outside the window')
+    equal(forced.actions[1], { 0, 0, 79, 0, 4, 65535 }, 'forced play')
+    equal(forced.actions[2], { 1, 0, 79, 0, 4, 65535 }, 'forced discard')
+    for i = 1, 2 do
+        local single, five = plan(s, i), plan(s, i, 1, 2, 3, 16)
+        assert(#single.picks == 1 and single.picks[1] == tail)
+        assert(
+            #five.picks == 5 and five.picks[1] == cards[1] and five.picks[4] == cards[16] and five.picks[5] == tail
+        )
+        assert(not plan(s, i, 17) and not plan(s, i, 1, 2, 3, 4, 5))
+    end
+
+    G.consumeables.cards = { tarot }
+    s = A.capture(moves)
+    equal(adapter.encode(s).actions[3], { 15, 29, 0, 0, 0, 0 }, 'forced Aura')
+    assert(plan(s, 3).picks[1] == tail and not plan(s, 3, 1))
+    tail.edition = { foil = true }
+    assert(not A.capture(moves).usable[tarot])
+    tail.edition = nil
+    tarot.config.center.key = 'c_death'
+    s = A.capture(moves)
+    equal(adapter.encode(s).actions[3], { 15, 29, 0, 1, 1, 65535 }, 'forced Death')
+    local pair = plan(s, 3, 16)
+    assert(pair.picks[1] == cards[16] and pair.picks[2] == tail)
+    assert(not plan(s, 3) and not plan(s, 3, 1, 2))
+    tarot.config.center.key = 'c_magician'
+    tarot.ability.consumeable.min_highlighted = 1
+    s = A.capture(moves)
+    equal(adapter.encode(s).actions[3], { 15, 29, 0, 0, 1, 65535 }, 'forced Magician')
+    assert(plan(s, 3).picks[1] == tail and plan(s, 3, 1).picks[2] == tail)
+    tarot.ability.consumeable.min_highlighted = 2
+    tarot.config.center.key = 'c_aura'
+    G.consumeables.cards = {}
+
+    cards[17].ability.forced_selection = nil
+    cards[17].seal = nil
+    for _ = 19, 33 do
+        draw()
+    end
+    cards[33].ability.forced_selection = true
+    s = A.capture(moves)
+    assert(#adapter.encode(s).meta == 16 and not plan(s, 1, 33) and plan(s, 1).picks[1] == cards[33])
+    cards[33].ability.forced_selection = nil
+    for i = #cards, 1, -1 do
+        cards[i].area = G.deck
+        table.insert(G.deck.cards, cards[i])
+    end
+    G.hand.cards = hand
 end
-local obs, why = adapter.encode(oversized)
+local obs, why = adapter.encode({ jokers = {}, cons = {}, pack = { 1, 2, 3, 4, 5, 6, 7 } })
 assert(not obs and why == 'Position exceeds model limits')
 
 -- A previous round's payout UI may still exist while the new one animates in.

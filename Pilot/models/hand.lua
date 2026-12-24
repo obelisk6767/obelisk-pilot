@@ -40,12 +40,12 @@ local function straights(ranks, need, shortcut, suits, sizes)
     return members, straight_flush
 end
 
-return function(cards, jokers, hands, banned)
+return function(snapshot, jokers, hands, banned)
     local ranks, by_suit, sizes = counts(), { counts(), counts(), counts(), counts() }, counts()
     local stat, hi = {}, nil
     local need = jokers.j_four_fingers and 4 or 5
-    for i = 1, math.min(#cards, 16) do
-        local c = cards[i]
+    for i = 1, snapshot.n_hand do
+        local c = snapshot.hand[i]
         local item = { rank = 0, bits = 0, hidden = c.facing == 'back' }
         stat[i] = item
         if not item.hidden and c.config.center.key ~= 'm_stone' then
@@ -107,7 +107,7 @@ return function(cards, jokers, hands, banned)
         top >= 3,
         pairs_count >= 2,
         top >= 2,
-        #cards > 0,
+        snapshot.n_hand > 0,
     }
     local best, score = 12, -1
     for j = 1, 12 do

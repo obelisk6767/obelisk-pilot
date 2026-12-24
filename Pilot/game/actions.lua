@@ -1,5 +1,6 @@
 -- Live action surface. The controller and HUD use names, never policy logits.
 local A = {}
+local MAX_HAND = 16 -- The actor's selectable window, not the game's hand size.
 local pack_states = {
     TAROT_PACK = 'Arcana',
     PLANET_PACK = 'Celestial',
@@ -157,25 +158,31 @@ end
 function A.use_blocked(c)
     return c.ability and c.ability.name == 'Ankh' and #G.jokers.cards >= G.jokers.config.card_limit
 end
+-- Cerulean Bell can select a card outside the 16-bit mask. Reserve its
+-- slot here and append the real card only when validating the decision.
+local function hand_targets(s, lo, hi, consumable)
+    local forced = s.forced_extra or s.forced
+    local count, mask = s.n_hand, 2 ^ s.n_hand - 1
+    if consumable and key(consumable) == 'c_aura' then
+        if forced > 0 and s.hand[forced].edition then return end
+        for i = 1, s.n_hand do
+            if s.hand[i].edition then
+                mask, count = mask - 2 ^ (i - 1), count - 1
+            end
+        end
+    end
+    if consumable and forced > 0 and hi == 1 then return { fixed = forced } end
+    if s.forced_extra then
+        lo, hi = math.max(0, lo - 1), hi - 1
+    end
+    if count < lo then return end
+    return { lo = lo, hi = math.min(count, hi), mask = mask, fixed = s.forced_extra }
+end
 local function targets(c, s)
     if not c.ability.consumeable then return end
     local lo, hi = A.targets(c)
-    local mask, count = 0, 0
-    if hi > 0 then
-        for i, card in ipairs(s.hand) do
-            if key(c) ~= 'c_aura' or not card.edition then
-                mask, count = mask + 2 ^ (i - 1), count + 1
-            elseif i == s.forced then
-                return
-            end
-        end
-        if count < lo or count == 0 then return end
-        hi = math.min(count, hi)
-        if s.forced > 0 and hi == 1 then return { fixed = s.forced } end
-    else
-        if A.use_blocked(c) or not c:can_use_consumeable() then return end
-    end
-    return { lo = lo, hi = hi, mask = mask }
+    if hi > 0 then return hand_targets(s, lo, hi, c) end
+    if not A.use_blocked(c) and c:can_use_consumeable() then return {} end
 end
 local function order_matters(s)
     for _, list in ipairs({ s.cons, s.pack, s.shop }) do
@@ -187,7 +194,8 @@ local function order_matters(s)
     for _, c in ipairs(s.jokers) do
         if c.facing == 'back' or positions[key(c)] then return true end
     end
-    for _, c in ipairs(s.hand) do
+    for i = 1, s.n_hand do
+        local c = s.hand[i]
         if c.facing == 'back' or c.edition or c.seal or c.ability.set == 'Enhanced' then return true end
     end
     return false
@@ -279,10 +287,17 @@ function A.capture(history)
         s.shop, s.vouchers, s.boosters = {}, {}, {}
     end
     if s.phase ~= 'pack' then s.pack = {} end
-    -- Target masks use the low 31 bits of a LuaJIT bit operation.
-    if #s.hand > 31 then return nil, 'Too many cards for target mask' end
+    -- Keep the full hand for game callbacks, stale replies and swap history.
+    s.n_hand = math.min(#s.hand, MAX_HAND)
     for i, c in ipairs(s.hand) do
-        if c.ability.forced_selection then s.forced = i end
+        if c.ability.forced_selection then
+            if i <= s.n_hand then
+                s.forced = i
+            else
+                s.forced_extra = i
+            end
+            break
+        end
     end
     for _, list in ipairs({ s.jokers, s.cons, s.shop, s.vouchers, s.boosters, s.pack, s.hand }) do
         for _, c in ipairs(list) do
@@ -319,8 +334,7 @@ function A.capture(history)
             add('reroll_boss', find(G.blind_select.UIRoot, 'reroll_boss'))
         end
     elseif s.phase == 'hand' then
-        local t =
-            { lo = 1, hi = math.min(5, #s.hand, G.hand.config.highlighted_limit or 5), mask = 2 ^ #s.hand - 1 }
+        local t = hand_targets(s, 1, math.min(5, G.hand.config.highlighted_limit or 5))
         if r.hands_left > 0 and not g.blind.block_play then
             add('play', ui(G.buttons, 'play_button'), nil, nil, t)
         end
@@ -379,8 +393,8 @@ function A.capture(history)
         end
     end
     if s.free < 4 then
-        local function swaps(list, name, visited)
-            for i = 2, #list do
+        local function swaps(list, name, visited, limit)
+            for i = 2, limit or #list do
                 if not (list[i].pinned or list[i - 1].pinned) and not visited[order(list, i)] then
                     local a = add(name, nil, list[i], i)
                     a.left = list[i - 1]
@@ -389,7 +403,7 @@ function A.capture(history)
         end
         if s.phase ~= 'pack' and s.phase ~= 'cash' then swaps(s.jokers, 'swap_joker', history.jokers) end
         if (s.phase == 'hand' or s.phase == 'pack') and order_matters(s) then
-            swaps(s.hand, 'swap_hand', history.hand)
+            swaps(s.hand, 'swap_hand', history.hand, s.n_hand)
         end
     end
     return s

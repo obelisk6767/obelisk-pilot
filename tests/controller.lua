@@ -22,6 +22,7 @@ local fake = {
             return {
                 phase = 'hand',
                 hand = { card },
+                n_hand = 1,
                 jokers = {},
                 cons = {},
                 shop = {},

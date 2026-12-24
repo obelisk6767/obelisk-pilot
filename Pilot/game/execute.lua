@@ -38,6 +38,8 @@ function E.validate(s, result)
         if
             type(i) ~= 'number'
             or i % 1 ~= 0
+            or i < 1
+            or i > s.n_hand
             or not s.hand[i]
             or selected[i]
             or bit.band(a.mask, 2 ^ (i - 1)) == 0
@@ -48,7 +50,10 @@ function E.validate(s, result)
         picks[position] = s.hand[i]
     end
     if a.hi > 0 and s.forced > 0 and not selected[s.forced] then return end
-    if a.fixed then picks[1] = s.hand[a.fixed] end
+    if a.fixed then
+        if not s.hand[a.fixed] or selected[a.fixed] then return end
+        picks[#picks + 1] = s.hand[a.fixed]
+    end
     return { action = a, picks = picks }
 end
 local function highlight(cards)

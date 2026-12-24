@@ -103,8 +103,11 @@ The [Obelisk 1.0 benchmark](CONTRIBUTING.md#obelisk-10-evaluation) covers
 The same seed can produce different cards and tags in a live game.
 Press **F8**, then **S** to check your own results by deck and stake.
 
-Pilot works best with vanilla Balatro. It skips unsupported positions,
-including hands larger than 16 cards.
+Pilot works best with vanilla Balatro. For hands larger than 16 cards, Obelisk
+chooses from the leftmost 16 in their current order. As cards leave, others
+move into view. Pilot always includes the card forced by Cerulean Bell when
+selecting cards, even if it falls outside that window. All held cards still
+count toward the game's effects.
 
 ## Saves and results
 

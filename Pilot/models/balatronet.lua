@@ -275,10 +275,11 @@ local function deck(o, pareidolia)
 end
 
 local function hand(o, s, held, seen, hands, banned)
-    local stat, possible = analyze(s.hand, held, hands, banned)
+    local stat, possible = analyze(s, held, hands, banned)
     local r = G.GAME.current_round
-    for i, c in ipairs(s.hand) do
-        local x, a = stat[i], c.ability
+    for i, x in ipairs(stat) do
+        local c = s.hand[i]
+        local a = c.ability
         local k, rv = c.config.center.key, x.rank
         local n = token(
             o,
@@ -392,19 +393,15 @@ local function candidates(s)
             src = a.i
         end
         if a.left then aux = src - 1 end
-        result[i] = { v, src, a.fixed or aux, a.lo, a.hi, a.mask }
+        -- Slot 17 starts the Joker area. An off-window card has no token.
+        if a.fixed and a.fixed <= s.n_hand then aux = a.fixed end
+        result[i] = { v, src, aux, a.lo, a.hi, a.mask }
     end
     return result
 end
 
 function B.encode(s)
-    if
-        #s.hand > 16
-        or #s.jokers > 12
-        or #s.cons > 6
-        or #s.pack > 6
-        or #s.shop + #s.vouchers + #s.boosters > 12
-    then
+    if #s.jokers > 12 or #s.cons > 6 or #s.pack > 6 or #s.shop + #s.vouchers + #s.boosters > 12 then
         return nil, 'Position exceeds model limits'
     end
     local g, r, rr = G.GAME, G.GAME.current_round, G.GAME.round_resets
