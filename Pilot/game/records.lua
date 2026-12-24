@@ -21,8 +21,10 @@ local function ingest(book, id, model, deck, stake, outcome)
     book[outcome] = book[outcome] + 1
 end
 
-function records.get(profile)
-    if cache[profile] then return cache[profile] end
+function records.get(profile, retry)
+    -- Drawing Stats can call this every frame. Retry failed reads only on demand.
+    local cached = cache[profile]
+    if cached and not (retry and cached.error) then return cached end
     local path = tostring(profile) .. '/pilot-results.tsv'
     local book = { path = path, rows = {}, groups = {}, done = {}, win = 0, loss = 0 }
     cache[profile] = book
@@ -45,8 +47,7 @@ end
 
 function records.finish(run, outcome, timestamp)
     -- An append can fail after reaching disk. Reconcile by run ID before retrying.
-    if cache[run.profile] and cache[run.profile].error then cache[run.profile] = nil end
-    local book = records.get(run.profile)
+    local book = records.get(run.profile, true)
     if book.error then return nil, book.error end
     if book.done[run.id] then return book.done[run.id] end
     local line = table.concat(

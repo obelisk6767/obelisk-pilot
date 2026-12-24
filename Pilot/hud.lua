@@ -46,6 +46,7 @@ end
 local function stats_page(page)
     buttons = {}
     c.binding = false
+    if page and not c.stats_page then c.stats.view(true) end
     c.stats_page = page and math.max(1, math.min(page, c.stats_pages or 1)) or nil
 end
 function ui.key(k, repeating)

@@ -115,7 +115,7 @@ local function start(continued, verified)
         end
         saved.checkpoint = nil
         local job = pending[profile] and pending[profile][saved.id]
-        saved.state = records.get(profile).done[saved.id] or saved.state
+        saved.state = records.get(profile, true).done[saved.id] or saved.state
         g.pilot_run = job and job.run or saved
         return
     end
@@ -198,7 +198,13 @@ function S.update(dt)
     end
 end
 
-function S.view() return records.get(G.SETTINGS.profile or 1), current() end
+function S.view(retry_read)
+    local profile = G.SETTINGS.profile or 1
+    local book, run = records.get(profile, retry_read), current()
+    -- A failed read during Continue may have hidden an earlier result or exclusion.
+    if run and run.profile == profile and run.state == 'active' then run.state = book.done[run.id] or run.state end
+    return book, run
+end
 
 local function observe(name)
     local fn = G.FUNCS[name]

@@ -144,7 +144,11 @@ for _, size in ipairs({ { 800, 600 }, { 1280, 720 }, { 1728, 1117 }, { 2560, 108
     draw()
     assert(not hud.mouse(1, 1, 1))
     local book = { win = 0, loss = 0, rows = {} }
-    function c.stats.view() return book end
+    local refreshes = 0
+    function c.stats.view(refresh)
+        if refresh then refreshes = refreshes + 1 end
+        return book
+    end
     assert(hud.key('f8'))
     press(100, 522)
     draw()
@@ -162,9 +166,9 @@ for _, size in ipairs({ { 800, 600 }, { 1280, 720 }, { 1728, 1117 }, { 2560, 108
     draw()
     assert(labels['Agent 1'])
     hud.key('escape')
-    assert(c.menu and not c.stats_page)
+    assert(c.menu and not c.stats_page and refreshes == 1)
     hud.key('s')
-    assert(c.stats_page)
+    assert(c.stats_page and refreshes == 2)
     hud.key('f8')
     assert(not c.menu and not c.stats_page)
     G.STATE = G.STATES.GAME_OVER

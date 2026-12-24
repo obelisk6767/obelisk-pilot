@@ -309,6 +309,34 @@ assert(G.FUNCS.use_card(button))
 assert(G.GAME.pilot_run.state == 'manual')
 finish(true)
 counts(0, 0, 0)
+
+-- A transient read error must not hide a manual exclusion after Continue or reopening Stats.
+boot(7)
+G:start_run({})
+move()
+save_run()
+local tracked = copy(G.culled_table)
+G.FUNCS.sort_hand_value()
+local reads = 0
+local function fail_read()
+    reads = reads + 1
+    return nil, 'simulated read failure'
+end
+boot(7)
+love.filesystem.read = fail_read
+G:start_run({ savetext = copy(tracked) })
+assert(S.view().error and S.view().error and reads == 1)
+love.filesystem.read = read
+local recovered, run = S.view(true)
+assert(not recovered.error and run.state == 'manual')
+finish(true)
+counts(0, 0, 0)
+boot(7)
+love.filesystem.read = fail_read
+assert(S.view().error and reads == 2)
+love.filesystem.read = read
+G:start_run({ savetext = copy(tracked) })
+assert(not S.view().error and G.GAME.pilot_run.state == 'manual')
 print(
     'Stats passed for wins, final boss losses, endless, resumes, duplicate saves, manual and mixed play, profiles and groups.'
 )
