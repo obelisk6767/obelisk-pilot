@@ -48,10 +48,17 @@ save. The launcher writes the latest failure report to
 ## Releases
 
 [Build](.github/workflows/build.yml) tests and builds both packages on pull
-requests, pushes to `main`, version tags and manual runs. On pushes and
-manual runs, **Verify** downloads the original files, checks both formats
-and the packaged versions, and uploads `SHA256SUMS`. Use **Actions → Build
-→ Run workflow** to rehearse these steps without publishing.
+requests, pushes to `main`, version tags and manual runs. CI compiles a pinned
+LuaJIT release from verified source. On pushes and manual runs, **Verify**
+downloads the original files, checks both formats and the packaged versions,
+and uploads `SHA256SUMS`. Use **Actions → Build → Run workflow** to rehearse
+these steps without publishing. Select the Intel option to test the backup Mac.
+
+If GitHub reports that no Apple Silicon runner picked up the first macOS job
+and the ZIP job passed, [Retry macOS](.github/workflows/retry-macos.yml) requests
+one Intel retry. It reads job metadata with `checks: read` and requests the retry
+with `actions: write`. It skips pull requests, manual cancellations and test
+failures. GitHub also reruns dependent jobs, including publication for an eligible tag.
 
 ### Before the first release
 

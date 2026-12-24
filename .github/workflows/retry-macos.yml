@@ -1,0 +1,67 @@
+name: Retry macOS runner allocation
+
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.path == '.github/workflows/build.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+      github.event.workflow_run.run_attempt == 1 && github.run_attempt == '1' &&
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      # Read GitHub metadata only. Never execute code or download artifacts from the triggering run.
+      - name: Retry an unassigned macOS job once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          run="$repo/actions/runs/$BUILD_ID"
+          ids=$(gh api "$run/jobs" | jq -r '
+            select(any(.jobs[]; .name == "Test and build r2modman" and .conclusion == "success"))
+            | .jobs[]
+            | select(.run_attempt == 1 and .name == "Test and build macos"
+                and (.labels | index("macos-latest")) and .conclusion == "cancelled"
+                and .runner_id == 0 and .steps == [])
+            | [.id, (.check_run_url | split("/") | last)] | @tsv')
+          if [[ -z "$ids" ]]; then
+            echo "No eligible macOS job."
+            exit 0
+          fi
+          read -r job check <<< "$ids"
+
+          # Empty steps alone can indicate a manual cancellation. Require an explicit allocation error.
+          annotations=$(gh api "$repo/check-runs/$check/annotations")
+          if ! jq -e 'any(.[]; .annotation_level == "failure" and
+              (.message | test("not acquired by (a )?(runner of type hosted|hosted runner)"; "i")))' \
+              <<< "$annotations" >/dev/null; then
+            echo "No hosted runner allocation error."
+            exit 0
+          fi
+
+          # A maintainer may have started a manual re-run while we inspected the job.
+          still_first_attempt() {
+            local eligible
+            eligible=$(gh api "$run" --jq '.run_attempt == 1 and .status == "completed"') || exit 1
+            [[ "$eligible" == true ]]
+          }
+          if still_first_attempt; then
+            echo "Requesting the Intel retry for job $job."
+            if ! gh api --method POST "$repo/actions/jobs/$job/rerun"; then
+              if still_first_attempt; then exit 1; fi
+              echo "Another retry has already started."
+            fi
+          fi

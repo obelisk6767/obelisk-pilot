@@ -6,6 +6,11 @@ on:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
+    inputs:
+      intel:
+        description: Test the Intel macOS runner directly
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,20 +28,29 @@ jobs:
           - target: macos
             runner: macos-latest
             file: Obelisk-Pilot-macOS.dmg
-    runs-on: ${{ matrix.runner }}
+    # The allocation retry uses a different machine pool. A manual re-run keeps its original choice.
+    runs-on: >-
+      ${{ matrix.target == 'macos' &&
+          (inputs.intel || (github.run_attempt == '2' && github.triggering_actor == 'github-actions[bot]')) &&
+          'macos-26-intel' || matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install LuaJIT on Linux
-        if: runner.os == 'Linux'
+      - name: Build LuaJIT 2.1 for the runner
+        working-directory: ${{ runner.temp }}
+        env:
+          LUAJIT_REV: b82d612fe6d4d9901e63cb9fb9d7ddd201b03180
+          LUAJIT_SHA256: f3d3ac2702e8fac5e7db30d8ac8092e5180113f769d6f5ae0ac88d1f79c2ae9e
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends luajit
-      - name: Install LuaJIT on macOS
-        if: runner.os == 'macOS'
-        run: brew install luajit
+          curl -fsSL --retry 3 --max-time 90 --proto '=https' \
+            "https://github.com/LuaJIT/LuaJIT/archive/$LUAJIT_REV.tar.gz" -o luajit.tar.gz
+          echo "$LUAJIT_SHA256  luajit.tar.gz" | shasum -a 256 -c -
+          tar -xzf luajit.tar.gz
+          make -C "LuaJIT-$LUAJIT_REV" -j 3
+          echo "$RUNNER_TEMP/LuaJIT-$LUAJIT_REV/src" >> "$GITHUB_PATH"
       - run: python3 tools/test.py
       - run: python3 tools/build.py ${{ matrix.target }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
