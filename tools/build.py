@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 INSTALLERS = ROOT / "installers"
 CACHE = ROOT / ".build/cache"
 APP = "Obelisk Pilot"
+MOD_ZIP = "Obelisk-Pilot-Mod.zip"
+WINDOWS_EXE = "Obelisk-Pilot-Windows-x64.exe"
+MACOS_DMG = "Obelisk-Pilot-macOS.dmg"
 LOVELY = "https://github.com/ethangreen-dev/lovely-injector/releases/download/v0.10.0"
 ARCHIVES = {
     "lovely-aarch64-apple-darwin.tar.gz": "77aeab72adb4e89a5ff6f4df17c4035236d047f46f7513092b042b1558302436",
@@ -138,7 +141,7 @@ def windows(files, work):
     env.update(GOOS="windows", GOARCH="amd64", GOAMD64="v1")
     run("vet", "./...")
     blob = payload.read_bytes()
-    exe = work / "Obelisk-Pilot-Windows-x64.exe"
+    exe = work / WINDOWS_EXE
     flags = f"-s -w -H=windowsgui -X main.digest={digest(blob)}"
     run("build", "-buildvcs=false", "-trimpath", "-ldflags", flags, "-o", exe, ".")
     binary = exe.read_bytes()
@@ -239,7 +242,7 @@ def mac_app(files, work):
 def macos(files, work):
     app = mac_app(files, work)
     (app.parent / "Applications").symlink_to("/Applications", target_is_directory=True)
-    image = work / "Obelisk-Pilot-macOS.dmg"
+    image = work / MACOS_DMG
     subprocess.run(
         [
             "hdiutil",
@@ -259,6 +262,39 @@ def macos(files, work):
     )
     subprocess.run(["hdiutil", "verify", "-quiet", image], check=True)
     return image
+
+
+def publish(output, artifacts):
+    """Keep verified packages from earlier builds in the same output directory."""
+    output.mkdir(parents=True, exist_ok=True)
+    manifest = output / "SHA256SUMS"
+    hashes = {artifact.name: digest(artifact.read_bytes()) for artifact in artifacts}
+    previous = manifest.read_text(encoding="ascii").splitlines() if manifest.is_file() else []
+    # Only check known local names. Never follow a path supplied by a manifest.
+    for name in (MOD_ZIP, WINDOWS_EXE, MACOS_DMG, "obelisk-pilot.bundle"):
+        path = output / name
+        if name in hashes or not path.is_file():
+            continue
+        if path.is_symlink():
+            raise SystemExit(f"Unexpected symlink in build output: {path}")
+        checksum = digest(path.read_bytes())
+        if f"{checksum}  {name}" not in previous:
+            raise SystemExit(f"Unverified package: {path}. Rebuild it or use a clean --output directory.")
+        hashes[name] = checksum
+
+    lines = "".join(f"{hashes[name]}  {name}\n" for name in sorted(hashes))
+    with tempfile.TemporaryDirectory(dir=output) as scratch:
+        stage = Path(scratch)
+        for artifact in artifacts:
+            target = stage / artifact.name
+            shutil.copyfile(artifact, target)
+            verified(target, hashes[artifact.name])
+        checksums = stage / manifest.name
+        checksums.write_bytes(lines.encode("ascii"))
+        for artifact in artifacts:
+            (stage / artifact.name).replace(output / artifact.name)
+        checksums.replace(manifest)
+    print(lines, end="")
 
 
 def main():
@@ -290,7 +326,7 @@ def main():
 
         outputs = []
         if args.target in ("all", "mod"):
-            portable = work / "Obelisk-Pilot-Mod.zip"
+            portable = work / MOD_ZIP
             archive(portable, files)
             outputs.append(portable)
         if args.target in ("all", "windows"):
@@ -298,16 +334,7 @@ def main():
         if args.target in ("all", "macos"):
             outputs.append(macos(files, work))
 
-        args.output.mkdir(parents=True, exist_ok=True)
-        hashes = []
-        for artifact in outputs:
-            target = args.output / artifact.name
-            expected = digest(artifact.read_bytes())
-            shutil.copyfile(artifact, target)
-            verified(target, expected)
-            hashes.append(f"{expected}  {artifact.name}\n")
-        (args.output / "SHA256SUMS").write_bytes("".join(hashes).encode("ascii"))
-        print("".join(hashes), end="")
+        publish(args.output, outputs)
 
 
 if __name__ == "__main__":

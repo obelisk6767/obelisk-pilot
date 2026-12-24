@@ -10,6 +10,35 @@ from tools import build
 
 
 class PackageTests(unittest.TestCase):
+    @patch("builtins.print")
+    def test_sequential_builds(self, _print):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            output = root / "packages"
+            manifest = output / "SHA256SUMS"
+            mod, exe = root / build.MOD_ZIP, root / build.WINDOWS_EXE
+            mod.write_bytes(b"first")
+            exe.write_bytes(b"installer")
+            build.publish(output, [mod])
+            (output / "private.log").write_bytes(b"local only")
+            build.publish(output, [exe])
+            mod.write_bytes(b"second")
+            build.publish(output, [mod])
+            self.assertEqual(
+                manifest.read_text().splitlines(),
+                [f"{build.digest(p.read_bytes())}  {p.name}" for p in (mod, exe)],
+            )
+            previous = manifest.read_bytes()
+            (output / exe.name).write_bytes(b"modified")
+            mod.write_bytes(b"third")
+            with self.assertRaisesRegex(SystemExit, "Unverified package"):
+                build.publish(output, [mod])
+            self.assertEqual(manifest.read_bytes(), previous)
+            self.assertEqual((output / mod.name).read_bytes(), b"second")
+            (output / exe.name).unlink()
+            build.publish(output, [mod])
+            self.assertEqual(manifest.read_text(), f"{build.digest(b'third')}  {mod.name}\n")
+
     def test_release_model(self):
         files = build.mod_files()
         models = [name for name in files if name.endswith(".bin")]

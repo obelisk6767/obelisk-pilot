@@ -27,7 +27,9 @@ The builder checks the model hashes and caches verified Lovely archives in
 `.build/cache/`. A warm cache supports offline builds. The Windows target runs the
 Go install and rollback tests against its embedded payload. The Mac target checks
 both architectures, the app signature and the disk image. Verify a build on macOS
-with `(cd dist && shasum -a 256 -c SHA256SUMS)`.
+with `(cd dist && shasum -a 256 -c SHA256SUMS)`. Separate builds in the same directory
+retain verified packages. If a previous package has changed, rebuild that target
+or use a fresh output directory. Use `all` to build every package from one revision.
 
 On macOS, `"./Play Pilot.command" --check` validates a local build and game path.
 Omit `--check` to play using your regular save. Set `BALATRO_APP` to the full
