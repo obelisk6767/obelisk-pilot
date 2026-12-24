@@ -87,6 +87,10 @@ Find `pilot-settings.txt` and `<profile>/pilot-results.tsv` in the Balatro save 
 Existing runs and results recorded under `u320k` appear as Obelisk 1.0. Pilot
 leaves earlier ledger entries intact and keeps results from other models separate.
 
+If a result cannot be saved, Pilot pauses automatic restarts and retries while
+the game is open. Keep the game open until the warning clears. Press **F7** to
+cancel the restart without interrupting the retry.
+
 <details>
 <summary><strong>Upgrade, troubleshoot or uninstall</strong></summary>
 

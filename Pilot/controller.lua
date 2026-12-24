@@ -148,7 +148,7 @@ function C.step()
 end
 
 function C.update(dt)
-    C.stats.update()
+    C.stats.update(dt)
     C.time = C.time + math.min(dt, 0.1)
     if C.run ~= G.GAME then
         C.run = G.GAME

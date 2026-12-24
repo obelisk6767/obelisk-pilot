@@ -7,6 +7,7 @@ love = {
     timer = { getTime = function() return 1 end },
     filesystem = {
         getInfo = function(name) return files[name] end,
+        read = function(name) return files[name] end,
         append = function(name, text)
             files[name] = (files[name] or '') .. text
             return true
@@ -137,4 +138,43 @@ frames(80)
 assert(calls == 3 and c.stats.view().loss == 2)
 frames(80)
 assert(calls == 3)
+
+-- A transient failure must hold the restart until the result is on disk.
+local append, attempts = love.filesystem.append, 0
+love.filesystem.append = function(path, line)
+    attempts = attempts + 1
+    if attempts == 1 then return false, 'simulated disk error' end
+    return append(path, line)
+end
+expected = 'win'
+for i = 1, 3 do
+    newgame('WIN' .. i)
+    G.GAME.win_notified = true
+    G.OVERLAY_MENU = popup('from_game_won')
+    if i == 1 then
+        frames(10)
+        assert(G.GAME.pilot_run.state == 'pending' and c.stats.view().error)
+        assert(c.countdown.waiting and c.countdown.left == 3 and attempts == 1)
+    end
+    frames(100)
+    assert(calls == 3 + i and c.stats.view().win == 1 + i and not c.stats.view().error)
+end
+assert(attempts == 4)
+
+-- A persistent error must not hammer the disk or advance to another run.
+attempts = 0
+love.filesystem.append = function()
+    attempts = attempts + 1
+    return false, 'simulated full disk'
+end
+newgame('FULL')
+expected = 'loss'
+G.STATE = 8
+G.OVERLAY_MENU = popup('from_game_over')
+frames(200)
+assert(calls == 6 and c.countdown.waiting and c.countdown.left == 3)
+assert(attempts > 1 and attempts < 10 and c.stats.view().loss == 2)
+love.filesystem.append = append
+frames(200)
+assert(calls == 7 and c.stats.view().loss == 3)
 print('Restart passed for results, ledger order, Hint, focus, background play, menus and challenge settings.')

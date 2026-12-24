@@ -2,16 +2,49 @@
 local records, calls = ...
 local S = {}
 local serial, executing = 0, false
+local pending = {}
 local function field(s) return type(s) == 'string' and #s > 0 and not s:find('%c') end
 local function current()
     if G.STAGE == G.STAGES.RUN and G.GAME and G.GAME == S.game then return G.GAME.pilot_run end
 end
 local function complete(run, result)
     if run.state ~= 'active' then return end
-    run.state = result
     -- Keep exclusions for previously tracked runs so an older save cannot
     -- later attribute the same mixed game to a single model.
-    if run.moves > 0 then run.state = records.finish(run, result) end
+    if run.moves == 0 then
+        run.state = result
+        return
+    end
+    local timestamp = os.time()
+    local saved, err = records.finish(run, result, timestamp)
+    run.state = saved or 'pending'
+    if not saved then
+        print('[Pilot] Retrying unsaved result: ' .. tostring(err))
+        local jobs = pending[run.profile] or {}
+        pending[run.profile] = jobs
+        jobs[run.id] = { run = run, result = result, timestamp = timestamp, wait = 1 }
+    end
+end
+
+function S.unsaved() return pending[G.SETTINGS.profile] ~= nil end
+
+-- Keep retrying even if the player starts another run or switches profiles.
+local function retry(dt)
+    for profile, jobs in pairs(pending) do
+        for id, job in pairs(jobs) do
+            job.wait = job.wait - dt
+            if job.wait <= 0 then
+                local saved = records.finish(job.run, job.result, job.timestamp)
+                if saved then
+                    job.run.state = saved
+                    jobs[id] = nil
+                else
+                    job.wait = 5
+                end
+            end
+        end
+        if not next(jobs) then pending[profile] = nil end
+    end
 end
 
 -- A save rewritten after play with Pilot disabled will retain stale ownership.
@@ -81,8 +114,9 @@ local function start(continued, verified)
         end
         saved.model = records.model_name(saved.model)
         saved.checkpoint = nil
+        local job = pending[profile] and pending[profile][saved.id]
         saved.state = records.get(profile).done[saved.id] or saved.state
-        g.pilot_run = saved
+        g.pilot_run = job and job.run or saved
         return
     end
     -- A manually entered seed can be replayed many times. Never consume game RNG.
@@ -136,7 +170,8 @@ function S.execute(model, execute, s, plan)
     return result
 end
 
-function S.update()
+function S.update(dt)
+    if next(pending) then retry(dt or 0) end
     local run = current()
     if not run or run.state ~= 'active' then return end
     -- Detect mouse and gamepad reordering. Simply inspecting a card is harmless.

@@ -211,6 +211,48 @@ assert(files['3/pilot-results.tsv']:find('old-run\tu320k\t', 1, true) == 1)
 assert(files['3/pilot-results.tsv']:find('\tObelisk 1.0\t', 1, true))
 boot(3)
 counts(1, 1, 1)
+
+-- The filesystem can report an error after the row was actually written.
+local append, read = love.filesystem.append, love.filesystem.read
+boot(4)
+G:start_run({})
+move()
+love.filesystem.append = function(path, line)
+    append(path, line)
+    return false, 'simulated late failure'
+end
+finish(true)
+local path = '4/pilot-results.tsv'
+local written = files[path]
+assert(G.GAME.pilot_run.state == 'pending')
+love.filesystem.append = append
+love.filesystem.read = function() return nil, 'simulated read failure' end
+S.update(2)
+assert(files[path] == written and S.view().error)
+love.filesystem.read = read
+S.update(6)
+assert(files[path] == written and G.GAME.pilot_run.state == 'win' and not S.view().error)
+counts(1, 0, 1)
+
+-- A torn row must not consume the next result or mask a manual exclusion.
+G:start_run({})
+move()
+save_run()
+local before_manual = copy(G.culled_table)
+love.filesystem.append = function(k, line)
+    append(k, line:sub(1, 6))
+    return false, 'simulated short write'
+end
+G.FUNCS.sort_hand_suit()
+love.filesystem.append = append
+G:start_run({})
+S.update(2)
+move()
+finish(false)
+boot(4)
+G:start_run({ savetext = before_manual })
+assert(G.GAME.pilot_run.state == 'manual')
+counts(1, 1, 1)
 print(
     'Stats passed for wins, final boss losses, endless, resumes, duplicate saves, manual and mixed play, profiles and groups.'
 )

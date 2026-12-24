@@ -153,8 +153,10 @@ end
 function panels.countdown(c, w, u)
     local hit = layout((w - 316 * u) / 2, 18 * u, u)
     local stop = hit(176, 4, 134, 42, controls.hint)
-    P.frame(0, 0, 316, 50, C.green)
-    P.text('Next run in ' .. math.ceil(c.countdown.left) .. 's', 87, 24, 26, C.mint, 'center', 156, true)
+    local waiting = c.countdown.waiting
+    local text = waiting and 'Save failed. Retrying' or 'Next run in ' .. math.ceil(c.countdown.left) .. 's'
+    P.frame(0, 0, 316, 50, waiting and C.salmon or C.green)
+    P.text(text, 87, 24, 26, waiting and C.salmon or C.mint, 'center', 156, true)
     P.key('F7', 184, 10, 48, 28, stop)
     P.text('Stop', 267, 24, 26, stop and C.yellow or C.white, 'center', 60, true)
     lg.pop()

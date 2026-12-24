@@ -171,6 +171,9 @@ for _, size in ipairs({ { 800, 600 }, { 1280, 720 }, { 1728, 1117 }, { 2560, 108
     c.countdown = { left = 2.8 }
     draw()
     assert(labels['Next run in 3s'] and labels.Stop)
+    c.countdown.waiting = true
+    draw()
+    assert(labels['Save failed. Retrying'] and labels.Stop)
     assert(hud.key('f7') and c.mode == 'Hint')
     c.countdown = nil
     assert(hud.key('f8') and c.menu)

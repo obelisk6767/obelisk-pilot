@@ -42,33 +42,39 @@ function records.get(profile)
             book.error = 'Could not read results'
             return book
         end
+        -- A failed append may leave half a row. Keep the next row separate.
+        book.needs_newline = data:find('[^\r\n]$') ~= nil
         for line in data:gmatch('[^\r\n]+') do
             local id, model, deck, stake, outcome =
-                line:match('^([%w_-]+)\t([^\t]+)\t([^\t]+)\t(%d+)\t(%a+)\t%d+\t')
+                line:match('^([%w_-]+)\t([^\t]+)\t([^\t]+)\t(%d+)\t(%a+)\t%d+\t[^\t]*\t%d+$')
             if id then ingest(book, id, model, deck, tonumber(stake), outcome) end
         end
     end
     return book
 end
 
-function records.finish(run, outcome)
+function records.finish(run, outcome, timestamp)
+    -- An append can fail after reaching disk. Reconcile by run ID before retrying.
+    if cache[run.profile] and cache[run.profile].error then cache[run.profile] = nil end
     local book = records.get(run.profile)
+    if book.error then return nil, book.error end
     if book.done[run.id] then return book.done[run.id] end
-    if book.error then return outcome end
     local line = table.concat(
-        { run.id, run.model, run.deck, run.stake, outcome, run.moves, run.seed, os.time() },
+        { run.id, run.model, run.deck, run.stake, outcome, run.moves, run.seed, timestamp or os.time() },
         '\t'
     ) .. '\n'
     if not love.filesystem.getInfo(book.path) then
         line = 'run_id\tmodel\tdeck\tstake\tresult\tmoves\tseed\tunix_time\n' .. line
+    elseif book.needs_newline then
+        line = '\n' .. line
     end
     local ok, err = love.filesystem.append(book.path, line)
-    if ok then
-        ingest(book, run.id, run.model, run.deck, run.stake, outcome)
-    else
+    if not ok then
         book.error = 'Could not save result'
-        print('[Pilot] ' .. book.error .. ' ' .. tostring(err))
+        return nil, err or book.error
     end
+    book.needs_newline = false
+    ingest(book, run.id, run.model, run.deck, run.stake, outcome)
     return outcome
 end
 return records

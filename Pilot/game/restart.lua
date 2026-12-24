@@ -33,7 +33,10 @@ return function(c, dt, window_ready)
         return
     end
     if not c.countdown or c.countdown.screen ~= screen then c.countdown = { screen = screen, left = 3 } end
-    if c.menu or not window_ready or (G.CONTROLLER and G.CONTROLLER.is_cursor_down) then return end
+    c.countdown.waiting = c.stats.unsaved()
+    if c.countdown.waiting or c.menu or not window_ready or (G.CONTROLLER and G.CONTROLLER.is_cursor_down) then
+        return
+    end
     c.countdown.left = c.countdown.left - math.min(dt, 0.1)
     if c.countdown.left > 0 then return end
 
