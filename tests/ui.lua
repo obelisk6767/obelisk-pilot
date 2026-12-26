@@ -118,7 +118,7 @@ for _, size in ipairs({ { 800, 600 }, { 1280, 720 }, { 1728, 1117 }, { 2560, 108
     assert(labels['Listening...'])
     hud.key('space')
     assert(saved == 'space')
-    assert(labels['Obelisk 1.0'])
+    assert(labels['Obelisk 1.1'])
     press(425, 283)
     assert(c.model_index == 1)
     -- The same settings panel supports additional user-supplied models.

@@ -14,7 +14,7 @@ python3 tools/build.py r2modman
 The suite runs without a game window. It checks the action encoder, invalid and
 stale replies, settings migration, score recovery, restarts, stats and HUD geometry.
 Fault tests deliberately reject sparse target lists and non-finite model scores.
-For Obelisk 1.0, 64 decisions and target masks must agree with PyTorch. Three fixed positions
+For Obelisk 1.1, 64 decisions and target masks must agree with PyTorch. Three fixed positions
 also check 17 action probabilities. On macOS the tests require both Accelerate
 and portable math. The game can still fall back to portable math if Accelerate fails to load.
 
@@ -113,20 +113,20 @@ signing in before uploading the ZIP. The installer does not need these images.
   positions in the offered actions and hand. Target lists must be dense, with
   no gaps or duplicate picks. Use an empty list for untargeted moves.
 
-## Obelisk 1.0 evaluation
+## Obelisk 1.1 evaluation
 
-The greedy EMA policy at update 320,000 won 561 games and lost 439 on Red Deck,
+The greedy EMA policy at update 500,000 won 629 games and lost 371 on Red Deck,
 Gold Stake. All 1,000 seeds were distinct. The simulator recorded zero refusals
 and zero truncations. The same panel tracked progress across training checkpoints.
 
 | Evaluation input | Value |
 | --- | --- |
 | BalatroNet and simulator revision | `371604f015f37b88ded836810b83d93427a95971` |
-| Evaluation | `blind1000_4m_v2_shaping025_u320000_latest` |
+| Evaluation | `blind1000_4m_v2_shaping025_u500000_latest` |
 | Frozen panel | `b_red-s8-blind1000` |
 | Limits | 2,500 steps, 4 free moves |
-| Checkpoint SHA-256 | `ea29827747a020204215d29019713907da4608cb8a971099351442e3faac0908` |
-| Results SHA-256 | `5ac53863b14417a79576c899677023d63ba871dc7df68a6199389ac8e4e3a0d6` |
+| Checkpoint SHA-256 | `6c67f458ee13210da9f85ce959c0d540af05160ee0ebc5f062f4984d8828c444` |
+| Results SHA-256 | `64ef62db6f9bbe5c0cf978149a598925fe09278e13c751c6e5eb756307527f3f` |
 
 To reconstruct the panel, hash the ASCII string `balatronet-blind-b_red-s8:N`
 with SHA-256 for each decimal index `N` from 0 through 999. Read the first

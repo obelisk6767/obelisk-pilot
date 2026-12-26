@@ -29,10 +29,10 @@ local function tap(key)
     love.keypressed(key)
     love.keyreleased(key)
 end
-local model = 'Obelisk 1.0'
+local model = 'Obelisk 1.1'
 local profiles = dofile('Pilot/models/profiles.lua')
 assert(#profiles == 1 and profiles[1].name == model)
-assert(profiles[1].weights == 'weights/obelisk-1.0.bin' and profiles[1].options.step == 320000)
+assert(profiles[1].weights == 'weights/obelisk-1.1.bin' and profiles[1].options.step == 500000)
 
 local function check(key, restart, background)
     local c = launch()
@@ -52,7 +52,7 @@ saved = 'b\r\nretired\r\non\r\n'
 check('b', true, false)
 saved = 'b\r\nretired\r\noff\r\non'
 check('b', false, true)
-saved = 'space\nretired\non\non\nretired\n'
+saved = 'space\nObelisk 1.0\non\non\nObelisk 1.0\n'
 check('space', true, true)
 
 tap('f8')
@@ -64,13 +64,13 @@ tap('p')
 assert(BalatroPilot.mode == 'Auto' and BalatroPilot.profile.name == model)
 tap('b')
 tap('n')
-assert(saved == 'space\nObelisk 1.0\noff\noff\nObelisk 1.0\n')
+assert(saved == 'space\nObelisk 1.1\noff\noff\nObelisk 1.1\n')
 check('space', false, false)
 
 -- An installation with an extra adapter can still persist its explicit choice.
 local settings = dofile('Pilot/settings.lua')
 local extra = { profiles[1], { name = 'Extra' } }
-saved = 'g\r\nExtra\r\non\r\noff\r\nObelisk 1.0\r\n'
+saved = 'g\r\nExtra\r\non\r\noff\r\nObelisk 1.1\r\n'
 assert(settings.load(extra).model == 2)
 check('g', true, false)
 print('Model selection, single-profile behavior, hotkeys, switches and Hint startup passed.')

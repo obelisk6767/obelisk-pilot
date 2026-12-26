@@ -103,8 +103,8 @@ class PackageTests(unittest.TestCase):
     def test_release_model(self):
         files = build.mod_files()
         models = [name for name in files if name.endswith(".bin")]
-        self.assertEqual(models, ["weights/obelisk-1.0.bin"])
-        self.assertTrue(files[models[0]].startswith(b"PILOT1 320000 "))
+        self.assertEqual(models, ["weights/obelisk-1.1.bin"])
+        self.assertTrue(files[models[0]].startswith(b"PILOT1 500000 "))
 
     def test_bad_cache_fails_offline(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(build, "CACHE", Path(temp)):

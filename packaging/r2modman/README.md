@@ -8,7 +8,7 @@ assistant for the Steam edition of Balatro. It runs on your CPU.
 
 *The Small Blind needs 300 chips. Auto plays the straight for 324 and clears it in one hand.*
 
-The included **Obelisk 1.0** model won **561 of 1,000 simulated runs (56.1%)**
+The included **Obelisk 1.1** model won **629 of 1,000 simulated runs (62.9%)**
 on **Red Deck** at **Gold Stake**. The benchmark uses a fixed set of seeds.
 Live results can differ, even on the same seed.
 

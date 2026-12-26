@@ -44,7 +44,7 @@ local function check(profile)
     local cases = dofile('tests/fixtures/' .. fixture .. '.lua')
     local continued = dofile('tests/fixtures/pc5si46r.lua')
     assert(#cases == 64, 'Expected all 64 reference decisions')
-    if fixture == 'obelisk-1.0' then check_faults(profile, data, cases[8].obs) end
+    if profile.engine == 'models/cest' then check_faults(profile, data, cases[8].obs) end
     -- The native path also uses portable math on non-Apple hosts.
     local paths = require('ffi').os == 'OSX' and { false, true } or { true }
     for _, portable in ipairs(paths) do

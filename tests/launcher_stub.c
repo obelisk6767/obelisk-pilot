@@ -22,7 +22,7 @@ int main(void) {
     assert(access("Pilot/lovely.toml", R_OK) == 0);
     assert(access("Pilot/bootstrap.lua", R_OK) == 0);
     struct stat weights;
-    assert(stat("Pilot/weights/obelisk-1.0.bin", &weights) == 0 && weights.st_size > 0);
+    assert(stat("Pilot/weights/obelisk-1.1.bin", &weights) == 0 && weights.st_size > 0);
 
     if (input >= 0) {
         assert(mkdir("lovely", 0700) == 0);

@@ -29,7 +29,7 @@ local function check(dir, virtual)
     BalatroPilot = nil
     bootstrap()
     local pilot = assert(BalatroPilot)
-    assert(pilot.profile.name == 'Obelisk 1.0')
+    assert(pilot.profile.name == 'Obelisk 1.1')
     bootstrap()
     assert(BalatroPilot == pilot)
     io.open = open

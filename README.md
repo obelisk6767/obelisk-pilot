@@ -21,7 +21,7 @@
 *The blue arrows mark an ace-high straight. Auto scores **324 chips** against a
 target of **300**, clearing the Small Blind with three hands to spare.*
 
-**Obelisk 1.0** comes with Pilot and runs on your CPU. You can play offline
+**Obelisk 1.1** comes with Pilot and runs on your CPU. You can play offline
 without Python, an API key or Steamodded.
 
 ## Reading a hint
@@ -93,12 +93,12 @@ Press **F7** during the three-second countdown to cancel a restart.
 
 ## Model
 
-The [Obelisk 1.0 benchmark](CONTRIBUTING.md#obelisk-10-evaluation) covers
+The [Obelisk 1.1 benchmark](CONTRIBUTING.md#obelisk-11-evaluation) covers
 **1,000 simulated runs**, each with a different seed.
 
 | Deck | Stake | Wins | Losses | Win rate |
 | --- | --- | ---: | ---: | ---: |
-| Red Deck | Gold Stake | 561 | 439 | **56.1%** |
+| Red Deck | Gold Stake | 629 | 371 | **62.9%** |
 
 The same seed can produce different cards and tags in a live game.
 Press **F8**, then **S** to check your own results by deck and stake.
@@ -125,7 +125,7 @@ Keep the game open until the warning clears. Quitting discards pending results.
 
 ## Build from source
 
-The [weights](Pilot/weights/obelisk-1.0.bin) are included in a regular clone.
+The [weights](Pilot/weights/obelisk-1.1.bin) are included in a regular clone.
 Run these commands from the repository root with Python 3.9+.
 On Windows, use `python` in place of `python3`.
 

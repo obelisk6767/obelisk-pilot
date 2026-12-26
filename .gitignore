@@ -18,5 +18,5 @@ pilot-settings.txt
 
 # Only ship the inference models declared in the release builder.
 /Pilot/weights/*
-!/Pilot/weights/obelisk-1.0.bin
+!/Pilot/weights/obelisk-1.1.bin
 .ruff_cache/

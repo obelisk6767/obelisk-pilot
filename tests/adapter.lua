@@ -3,7 +3,7 @@ local function module(path, ...) return assert(loadfile('Pilot/' .. path .. '.lu
 local A = module('game/actions')
 local adapter = module('models/balatronet', module, A)
 local exec = module('game/execute')
-local cases = dofile('tests/fixtures/obelisk-1.0.lua')
+local cases = dofile('tests/fixtures/obelisk-1.1.lua')
 local hands = {
     'Flush Five',
     'Flush House',

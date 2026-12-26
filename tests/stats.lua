@@ -223,6 +223,12 @@ counts(1, 1, 2)
 local groups = S.view().groups
 local first, second = groups['u320k\tb_red\t4'], groups['Obelisk 1.0\tb_red\t4']
 assert(first.win == 1 and first.loss == 0 and second.win == 0 and second.loss == 1)
+G:start_run({})
+move('Obelisk 1.1')
+finish(true)
+boot(3)
+counts(2, 1, 3)
+assert(S.view().groups['Obelisk 1.1\tb_red\t4'].win == 1)
 assert(files[ledger]:sub(1, #original) == original)
 
 -- The filesystem can report an error after the row was actually written.

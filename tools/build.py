@@ -33,7 +33,7 @@ ARCHIVES = {
     "lovely-x86_64-apple-darwin.tar.gz": "0c9e08cac8837b500290a4106221da364ce3610bc0d4a927ba02d6c48e84cf5a",
 }
 WEIGHTS = {
-    "obelisk-1.0": "534ca7d32d9002cea51dc75c6c016234d0ef3b5abf05a2d0d910ac87e921366e",
+    "obelisk-1.1": "32bbeec026331fee8e58eb59802ed8440b8541da02951ec58cc65ee1ce3802c2",
 }
 RUNTIME_FILES = (
     "bootstrap.lua",
@@ -190,7 +190,7 @@ def r2modman(files, work, version):
         "website_url": "https://github.com/obelisk6767/obelisk-pilot",
         "description": (
             "An offline AI assistant for Balatro. Preview a move, play it with one key, "
-            "or let Obelisk 1.0 play the run on your CPU."
+            "or let Obelisk 1.1 play the run on your CPU."
         ),
         "dependencies": [f"Thunderstore-lovely-{LOVELY_VERSION}"],
     }
