@@ -187,7 +187,7 @@ def r2modman(files, work, version):
     manifest = {
         "name": APP.replace(" ", "_"),
         "version_number": version,
-        "website_url": "",
+        "website_url": "https://github.com/obelisk6767/obelisk-pilot",
         "description": (
             "An offline AI assistant for Balatro. Preview a move, play it with one key, "
             "or let Obelisk 1.0 play the run on your CPU."

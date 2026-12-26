@@ -35,7 +35,7 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(info["name"], "Obelisk_Pilot")
                 self.assertEqual(info["version_number"], build.release_version(files["lovely.toml"]))
                 self.assertEqual(info["dependencies"], [f"Thunderstore-lovely-{build.LOVELY_VERSION}"])
-                self.assertIn("website_url", info)
+                self.assertEqual(info["website_url"], "https://github.com/obelisk6767/obelisk-pilot")
                 self.assertTrue(0 < len(info["description"]) <= 250)
                 self.assertTrue(runtime.pop("README.md").decode("utf-8").startswith("# Obelisk Pilot"))
                 icon = runtime.pop("icon.png")
