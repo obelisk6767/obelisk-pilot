@@ -79,11 +79,11 @@ release in separate requests, so the ruleset protects the interval between them.
 Use decimal components without leading zeros. Keep `[manifest]` first for
 Python 3.9 and 3.10 builds. Python 3.11+ uses the standard TOML parser.
 Push the tested commit to `main`, then tag that commit with the matching version.
-For example, with version `1.0.2` at `HEAD`, run
+For example, with version `1.0.3` at `HEAD`, run
 
 ```sh
-git tag -a v1.0.2 -m "Obelisk Pilot 1.0.2"
-git push origin refs/tags/v1.0.2
+git tag -a v1.0.3 -m "Obelisk Pilot 1.0.3"
+git push origin refs/tags/v1.0.3
 ```
 
 Only **Release** has `contents: write` through the built-in `GITHUB_TOKEN`.
